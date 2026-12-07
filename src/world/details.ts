@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { decalMaterial } from '../render/decals';
 import type { Colliders } from './colliders';
+import { MANHOLES } from './groundmask';
 
 // 场景贴花：围墙上的水渍和地上的井盖。
 // 这些小东西单个都不起眼，但没有它们，场景就只是"一堆干净的方块"。
@@ -84,9 +85,10 @@ export function buildDetails(colliders: Colliders, bounds: { minX: number; maxX:
   }
   for (let z = bounds.minZ + 3; z < bounds.maxZ - 3; z += 3 + rng() * 6) { const h = 1.6 + rng() * 2.2; wall('grime', bounds.minX, 4.4 - h / 2, z, 1, 0, 1.2 + rng() * 1.6, h); }
 
-  // ---- 地面：井盖。位置和 groundmask.ts 里的 MANHOLES 是同一张表——那边把井盖脚下的路面垫高了一点，保证井盖不会泡在水洼里
+  // ---- 地面：井盖。位置用 groundmask.ts 的 MANHOLES——那边把井盖脚下的路面垫高了一点，保证井盖不会泡在水洼里。
+  // 两边用同一张表：以前这里另抄了一份，挪井盖时只要漏改一边，井盖就会和垫高的那一小块对不上
   const free = (x: number, z: number, r: number) => !colliders.pointInside(x, 0.3, z) && !colliders.pointInside(x + r, 0.3, z) && !colliders.pointInside(x - r, 0.3, z) && !colliders.pointInside(x, 0.3, z + r) && !colliders.pointInside(x, 0.3, z - r);
-  for (const [x, z] of [[-21, 72], [-15, 30], [-21, -10], [-15, -52], [-21, -88], [30, 54], [30, -30], [52, 14], [52, -66], [-66, 8]]) if (free(x, z, 0.6)) floor('manhole', x, z, 0.95, 0.95, 0);
+  for (const [x, z] of MANHOLES) if (free(x, z, 0.6)) floor('manhole', x, z, 0.95, 0.95, 0);
 
   const geo = new THREE.PlaneGeometry(1, 1);
   const attr = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3);
