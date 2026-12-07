@@ -81,6 +81,8 @@ const GULL = {
   // 目标点离墙至少 1.6 米；穿门洞时压到 2.6 米（门洞净高 4.5 米）
   indoorAltMin: 3.2, indoorAltMax: 5.2, indoorWall: 1.6, indoorClearance: 1.2, doorAlt: 2.6,
   indoorMax: 2,                                   // 屋里最多同时有几架。车间只有 28×17 米，头顶再多一架就没有躲的地方了
+  // 屋里名额满了、进不去的：退到门外 watchOut 米、压到 watchAlt 米高（比门楣低一米半），隔着门洞往里看；看得见人就从门外开火
+  watchOut: 8, watchAlt: 3,
 };
 /** 云台相机（"眼睛"）和炮口在机身坐标里的位置：[上下, 前后]。 */
 const GULL_CAM = { y: -0.25, z: 0.44 }, GULL_MUZZLE = { y: -0.195, z: 0.28 };
@@ -849,8 +851,8 @@ export class Enemies {
       // "对象"：交战时是玩家（跟丢超过 1.5 秒就是最后见到他的位置），调查 / 搜索时是可疑位置，巡逻时是自己的巡逻中心
       const subj = e.mode === 'patrol' ? e.home : engage && e.noSeeT <= 1.5 ? player.pos : lk;
       const subjIn = subj.x > box.min.x && subj.x < box.max.x && subj.z > box.min.z && subj.z < box.max.z && subj.y < box.max.y;
-      // 屋里最多同时进 3 架：车间只有 28 × 17 米，再多就挤得转不开身，对玩家也太密了。
-      // 名额满了的留在外面照常盘旋（看不见人，过一会儿就在屋顶上空转入搜索），等屋里的同伴被打掉、又听到动静时再进来。
+      // 屋里最多同时进两架：车间只有 28 × 17 米，再多就挤得转不开身，对玩家也太密了。
+      // 名额满了的不进屋，退到门外守着（见下面的 watchDoor），等屋里的同伴被打掉再进来。
       // 已经在穿门的（door >= 0）不受影响，免得飞到一半掉头
       let room = true;
       if (subjIn && !e.indoor && e.door < 0) {
@@ -860,6 +862,11 @@ export class Enemies {
       }
       if (e.indoor !== subjIn && this.site.doors.length && room) {
         door = this.throughDoor(e, subj, _v);
+        tx = _v.x; ty = _v.y; tz = _v.z;
+      } else if (!room && this.site.doors.length) {
+        // 进不去：悬在门外，隔着门洞往里看。下面定高度时把它当成"正要穿门"的来处理（压在门楣以下），只是不占屋里的名额
+        e.door = -1;
+        door = this.watchDoor(e, subj, _v);
         tx = _v.x; ty = _v.y; tz = _v.z;
       } else {
         e.door = -1;
@@ -1045,6 +1052,25 @@ export class Enemies {
     const lined = off < d.half - 1.2 && pos.y < d.top - 0.8 && ahead < 6 && ahead > -4;
     const k = (lined ? -3.5 : 3.5) * side;
     out.set(d.x + d.nx * k, GULL.doorAlt, d.z + d.nz * k);
+    return d;
+  }
+
+  /**
+   * 屋里的名额满了，这架无人机进不去：挑一个门，在门外正对门洞的地方悬着，把目标点写进 out，并返回选中的门。
+   * 以前它只会在屋顶上空盘旋，什么也看不见，等于退出了战斗；现在它压到门楣以下、隔着门洞往里看，
+   * 看得见人就照常预警、开火 —— 玩家在屋里也得留意门口。
+   * 挑门主要看"哪个门离要找的对象近"（从那个门往里看，看见的机会大），自己离门的远近只占三成半。
+   */
+  private watchDoor(e: Gull, subj: THREE.Vector3, out: THREE.Vector3): Door {
+    const doors = this.site.doors, pos = e.pos;
+    let best = Infinity, d = doors[0];
+    for (const k of doors) {
+      const cost = Math.hypot(k.x - subj.x, k.z - subj.z) + 0.35 * Math.hypot(k.x - pos.x, k.z - pos.z);
+      if (cost < best) { best = cost; d = k; }
+    }
+    // 沿门洞的方向往左或往右错开一点（跟着它绕飞的方向），两架一起守同一个门时不至于挤在中线上
+    const side = e.orbitDir * Math.min(1.2, d.half - 1);
+    out.set(d.x + d.nx * GULL.watchOut - d.nz * side, Math.min(GULL.watchAlt, d.top - 1.2), d.z + d.nz * GULL.watchOut + d.nx * side);
     return d;
   }
 
