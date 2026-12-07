@@ -610,6 +610,13 @@ export class Enemies {
     const reach = box.max.y + 1 - p.y;
     return this.ray(p.x, p.y, p.z, 0, 1, 0, reach) < reach;
   }
+  /**
+   * 子弹的落点是不是地面上的水洼。积水图只管平面位置，所以先确认打中的是朝上的、贴着地面的那个面（ny 是那个面法线的竖直分量），
+   * 而不是箱顶。（有屋顶的地方积水图里本来就是干的，不用另外判断屋里屋外。）
+   */
+  private inPuddle(p: THREE.Vector3, ny: number) {
+    return ny > 0.7 && p.y < 0.08 && isPuddleAt(p.x, p.z);
+  }
   /** 地面单位能不能站在这里：寻路网格上这一格是空的（港区最外面 1 米和码头沿在网格里本来就是封死的）。 */
   private walkable(x: number, z: number) { return this.world.nav.isFree(x, z); }
 
@@ -1370,13 +1377,8 @@ export class Enemies {
       if (Math.hypot(qx - cx, qz - cz) < 0.38 && Math.abs(qy - cy) < half) { hitPlayer = true; end = along; }
     }
     _a.set(mx, my, mz); _b.set(mx + dx * end, my + dy * end, mz + dz * end);
-    // 曳光只画到"离镜头还有 3 米"的地方。这一枪要是擦着镜头过去（或者干脆打中了玩家），亮条离镜头只有几十厘米，
-    // 透视会把它放大成一根横贯半个画面的光柱（实际截图里就是这样）。子弹该打到哪还是打到哪，下面的弹着火星照常放在真正的落点上。
-    const cam = this.world.camera.position;
-    const nearest = clamp((cam.x - mx) * dx + (cam.y - my) * dy + (cam.z - mz) * dz, 0, end);   // 弹道上离镜头最近的那个点，离炮口多远
-    const miss = Math.hypot(mx + dx * nearest - cam.x, my + dy * nearest - cam.y, mz + dz * nearest - cam.z);
-    const shown = miss < 1.5 ? Math.max(0.5, nearest - 3) : end;
-    effects.tracerThin(_a, _v.set(mx + dx * shown, my + dy * shown, mz + dz * shown));
+    // 曳光：比玩家的略粗、偏橙（参考值）。它擦着镜头飞过也不要紧 —— 曳光在屏幕上的宽度有上限（芯 5 个像素、光晕 28 个，见 fxparticles.ts）
+    effects.tracer(_a, _b, { color: 0xffc070, speed: 260, width: 0.035 });
     effects.muzzleFlash(_a, dx, dy, dz, 0.9);           // 枪口焰（星芒、喷焰、几颗火星，自带一盏小灯）
     effects.flash(_a, 22, 0.05, 0xffb060, 7);           // 机器狗的炮更响：再补一盏亮度 22、照 7 米的闪光
     const [vol, pan] = this.spatial(_a);
@@ -1385,20 +1387,15 @@ export class Enemies {
     else if (wall < 200) {
       // 和玩家的子弹一样：打到什么材质就崩出什么（没标材质的，地面当水泥，其余当金属），并留下对应的弹孔
       const ground = _hit.ny > 0.5 && _b.y < 0.05;
+      const surface = _hit.surface ?? (ground ? 'concrete' : 'metal');
       const [v2, p2] = this.spatial(_b);
-      // 打进地上的水洼：和玩家的子弹一样只溅水花、响一声入水，不崩火星、不留弹孔（水面上留不下坑）。
-      // 积水图只管平面位置，所以前面先确认了打中的是贴着地面、朝上的面；车间里的地坪在图上是垫高的，查不到水
-      const puddle = ground && _b.x <= QUAY_X && isPuddleAt(_b.x, _b.z);
       if (ground && _b.x > QUAY_X + 0.8) effects.splash(_v.set(_b.x, -1.7, _b.z), 0.8);   // 码头外的"地面"其实是海面上空：落海
-      else if (puddle) effects.impact(_b, 0, 1, 0, 'water');
+      else if (this.inPuddle(_b, _hit.ny)) { effects.impact(_b, 0, 1, 0, 'water'); if (v2 > 0.3) audio.impactWater(v2 * 0.7, p2); }
       else {
-        const surface = _hit.surface ?? (ground ? 'concrete' : 'metal');
         effects.impact(_b, _hit.nx, _hit.ny, _hit.nz, surface, _v.set(dx, dy, dz));
-        if (surface === 'dirt' || surface === 'rubber') decals.add(_b, _hit.nx, _hit.ny, _hit.nz, 'soot', 0.2, 0.8);
-        else decals.add(_b, _hit.nx, _hit.ny, _hit.nz, surface);
+        decals.mark(_b, _hit.nx, _hit.ny, _hit.nz, surface);
+        if (v2 > 0.55) { if (surface === 'glass') audio.impactGlass(v2 * 0.6, p2); else audio.impact(v2 * 0.6, p2); }
       }
-      if (puddle) { if (v2 > 0.3) audio.impactWater(v2 * 0.7, p2); }
-      else if (v2 > 0.55) audio.impact(v2 * 0.6, p2);
     }
     e.sP.v += 1.1; e.sY.v -= 0.25;                      // 后坐：身体点一下头、往下一坐
   }
@@ -1821,12 +1818,8 @@ export class Enemies {
         _a.set(ex, ey, ez);
         const sea = _hit.ny > 0.5 && ey < 0.05 && ex > QUAY_X + 0.8;   // 打到码头外的"地面" = 其实是落海
         if (sea) effects.splash(_b.set(ex, -1.7, ez), 0.8);
-        else if (_hit.ny > 0.5 && ey < 0.05 && ex <= QUAY_X && isPuddleAt(ex, ez)) {
-          // 落在水洼里：能量弹烧不黑水面，只溅起水花
-          effects.impact(_a, 0, 1, 0, 'water');
-          const [vol, pan] = this.spatial(_a);
-          if (vol > 0.3) audio.impactWater(vol * 0.7, pan);
-        } else {
+        else if (this.inPuddle(_a, _hit.ny)) effects.impact(_a, 0, 1, 0, 'water');   // 落进水洼：只溅水花，水面上烧不出印子
+        else {
           effects.sparks(_a, _hit.nx, _hit.ny, _hit.nz, 5);
           decals.add(_a, _hit.nx, _hit.ny, _hit.nz, 'soot', 0.45);   // 能量弹不打洞，只烧出一块发黑的印子
           const [vol, pan] = this.spatial(_a);

@@ -515,15 +515,6 @@ export class Effects {
     }
   }
 
-  /**
-   * 细曳光：敌人打过来的子弹用它。width 沿用老接口的含义（默认 0.05）。
-   * 以前要单独开这个口子，是因为老的曳光有 20 厘米粗，冲着镜头飞过来会变成一根光柱。
-   * 现在的曳光在屏幕上有宽度上限（芯 5 个像素、光晕 28 个像素），贴着镜头飞也不会糊成一片；这里只是换成敌方的颜色、稍微粗一点。
-   */
-  tracerThin(from: THREE.Vector3, to: THREE.Vector3, width = 0.05) {
-    this.tracer(from, to, { color: 0xffc070, width: width * 0.7, trail: false });
-  }
-
   /** 敌方能量弹飞行时掉下来的一粒余光，连起来就是它的尾迹。 */
   trail(pos: THREE.Vector3) {
     const P = this.glow, k = P.emit(pos.x, pos.y, pos.z, rand(-0.15, 0.15), rand(-0.15, 0.15), rand(-0.15, 0.15), rand(0.16, 0.26), 0.16, 0.05);
