@@ -30,6 +30,7 @@ const LOOK = {
   aggregate: [0.11, 0.105, 0.095],      // 露出来的浅色石子，加在底色上
   patch: [0.085, 0.085, 0.09],          // 后补的新沥青，比老路面黑
   tar: [0.018, 0.018, 0.02],            // 填缝的沥青胶、裂缝
+  jointConcrete: 0.7,                   // 水泥面上填缝胶盖住路面的程度（沥青面是 0.94）：浅色的水泥上，缝是深灰的，不是纯黑
   crackDarken: 0.7,                     // 发丝裂缝把路面压暗多少（1 = 全黑）。裂缝只有几毫米宽，画成纯黑反而像描上去的线
   sealAsphalt: 0.85,                    // 补缝胶盖住沥青路面的程度；水泥面是浅色的，黑胶太跳，所以盖得薄一些
   sealConcrete: 0.5,
@@ -286,16 +287,18 @@ const SHADER_BODY = /* glsl */ `
   vec2 toJoint = (0.5 - abs(fract(sj) - 0.5)) * ${float(SLAB.size)};
   float jd = min(toJoint.x, toJoint.y) + (d1.a - 0.5) * 0.035;   // 到最近板缝的距离（米），加一点抖动，缝才不是死直的
   float jaa = fwidth(jd) + 1e-5;
-  float tarW = 0.022 + 0.03 * d1.g;                        // 填缝的半宽 2–5 厘米，沿缝宽窄不一
+  // ---- 沥青还是水泥：码头前沿（x > 27）和车间门前（x < −63）是水泥，中间的堆场和主干道是沥青；分界线被斑块抖得不那么直 ----
+  float wobble = (d1.g - 0.5) * 0.6;
+  float conc = max(smoothstep(26.6, 27.3, xz.x + wobble), 1.0 - smoothstep(-63.3, -62.6, xz.x + wobble));
+  // 填缝的半宽：沥青面 2–5 厘米，沿缝宽窄不一。水泥面的伸缩缝是锯出来的，只有它的一半宽 ——
+  // 浅灰的水泥上一道十厘米宽的黑胶太抢眼，像用马克笔画的格子
+  float tarW = (0.022 + 0.03 * d1.g) * mix(1.0, 0.5, conc);
   // 后面乘的 clamp(宽度 / 像素)：缝比一个像素还窄的时候按比例淡掉，远处就不会闪
   float tar = (1.0 - smoothstep(tarW - jaa, tarW + jaa, jd)) * clamp(tarW / jaa, 0.0, 1.0);
   float groove = (1.0 - smoothstep(0.004, 0.012 + jaa, jd)) * clamp(0.02 / jaa, 0.0, 1.0);  // 填缝中间那道细槽，最先存水
   vec2 slabId = floor(sj);
   vec3 slabRand = gHash3(slabId);                          // 每块板三个随机数：x 裂不裂，y 偏亮偏暗，z 补没补过
 
-  // ---- 沥青还是水泥：码头前沿（x > 27）和车间门前（x < −63）是水泥，中间的堆场和主干道是沥青；分界线被斑块抖得不那么直 ----
-  float wobble = (d1.g - 0.5) * 0.6;
-  float conc = max(smoothstep(26.6, 27.3, xz.x + wobble), 1.0 - smoothstep(-63.3, -62.6, xz.x + wobble));
 
   // ---- 裂缝：磨得狠的地方 + 运气不好的板才裂，一块板最多一条（外加一个分叉）；其中一部分用沥青胶补过 ----
   // “这块板裂不裂”要整块板说了算，所以磨损不能用这个像素的，得到掩码上取板心那一点的
@@ -342,7 +345,7 @@ const SHADER_BODY = /* glsl */ `
   alb *= mix(1.0, 0.78, polish);
   alb = mix(alb, ${vec3(LOOK.patch)} * (0.75 + 0.5 * grain), mend * mix(0.85, 0.3, mendAge));
   alb *= 1.0 - 0.18 * seep;
-  alb = mix(alb, ${vec3(LOOK.tar)}, max(max(tar * 0.94, seal * mix(${float(LOOK.sealAsphalt)}, ${float(LOOK.sealConcrete)}, conc)), crack * ${float(LOOK.crackDarken)}));
+  alb = mix(alb, ${vec3(LOOK.tar)}, max(max(tar * mix(0.94, ${float(LOOK.jointConcrete)}, conc), seal * mix(${float(LOOK.sealAsphalt)}, ${float(LOOK.sealConcrete)}, conc)), crack * ${float(LOOK.crackDarken)}));
   alb *= 1.0 - 0.62 * mk.b;                                // 油渍
 
   // ---- 喷涂图：模板字和箭头（r 黄 g 白）、轮胎橡胶（b）。两条走廊并排存在一张图里 ----
