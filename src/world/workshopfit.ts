@@ -248,8 +248,16 @@ function buildMezzanine(k: Kit, boxes: LocalBox[]) {
   slab(k, 'paint_white', -13.66, 4.97, -25.9, -12.34, ROOM.top, -25.7, { plain: true });
   k.box(emissive(0xcfe2ff, 2.4), 1.2, 0.04, 0.14, -13, 4.95, -25.8, { raw: true, plain: true });
 
-  // ---- 碰撞：办公室是一整个实心盒（进不去）；楼面一块薄板，人可以从下面走
-  collide(boxes, ROOM.x0, 2.48, ROOM.z0, ROOM.x1, ROOM.top + 0.08, ROOM.z1);
+  // ---- 碰撞：办公室是实心的（进不去），按高度切成三层：窗台以下的墙、中间的窗带、窗顶以上的墙和屋顶。
+  // 窗带那一层标成玻璃，并且在有窗的南、东两面往里缩到玻璃的外表面：子弹打上去出的是碎玻璃和蛛网裂纹，裂纹正好贴在玻璃上。
+  // 窗梃和那扇门是铁的，各补一个只挡子弹的小盒子盖在窗带前面（人反正被上下两层墙挡着，走不到这里）
+  const glassOut = 0.025;                                 // 玻璃的外表面比墙面缩进去这么多（和上面 ringOf 的 inset 一致）
+  collide(boxes, ROOM.x0, 2.48, ROOM.z0, ROOM.x1, ROOM.sill, ROOM.z1);
+  collide(boxes, ROOM.x0, ROOM.sill, ROOM.z0, ROOM.x1 - glassOut, ROOM.head, ROOM.z1 - glassOut, { surface: 'glass' });
+  collide(boxes, ROOM.x0, ROOM.head, ROOM.z0, ROOM.x1, ROOM.top + 0.08, ROOM.z1);
+  for (const x of [ROOM.x0 + 0.04, -14.2, -12.9, -11.75, ROOM.x1 - 0.04]) collide(boxes, x - 0.04, ROOM.sill, ROOM.z1 - t, x + 0.04, ROOM.head, ROOM.z1, { bulletOnly: true });
+  for (const z of [ROOM.z0 + 0.04, -26.3, -25]) collide(boxes, ROOM.x1 - t, ROOM.sill, z - 0.04, ROOM.x1, ROOM.head, z + 0.04, { bulletOnly: true });
+  collide(boxes, -11.65, ROOM.sill, ROOM.z1 - t, -10.75, ROOM.head, ROOM.z1 + 0.03, { bulletOnly: true });
   collide(boxes, DECK.x0, 2.48, DECK.z0, DECK.x1, DECK.top, DECK.z1);
 }
 
