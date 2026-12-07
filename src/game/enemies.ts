@@ -1326,10 +1326,20 @@ export class Enemies {
 
     const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
     const nx = pos.x + (fx * e.speed + e.pushX) * dt, nz = pos.z + (fz * e.speed + e.pushZ) * dt;
-    // 每 0.12 秒往正前方打一条短射线，看有没有寻路网格上没有的障碍（小物件、同一格里的墙角）
+    // 每 0.12 秒往正前方打一条短射线：寻路把敌人当成一个点，可机器狗的头比身体中心靠前一米多，
+    // 正对着墙走到路的尽头时头会扎进墙里。射线打到东西就先停下、往旁边拐。两种情况不算数：
+    //   · 还没走到下一个拐点：只探到拐点为止。拐点后面的东西不挡这一段路，到了拐点它自然会转向
+    //     （不然斜着走向两根防撞柱之间的口子时，会被口子另一侧的那根"拦"在原地转圈）；
+    //   · 射线打到了、可寻路网格说这条直线走得通：那是紧挨着路线的一根细柱子，从它旁边过得去，信网格的
     e.probeT -= dt;
     if (e.speed <= 0.3) e.blocked = false;
-    else if (e.probeT <= 0) { e.probeT = 0.12; const reach = S.probe + e.speed * 0.12; e.blocked = this.ray(pos.x, pos.y + 0.55, pos.z, fx, 0, fz, reach) < reach; }
+    else if (e.probeT <= 0) {
+      e.probeT = 0.12;
+      const p = e.path, turning = e.hasGoal && p && e.pathI < p.length - 2;   // 眼前这个拐点后面还有路
+      const reach = Math.min(S.probe + e.speed * 0.12, turning ? Math.hypot(p[e.pathI] - pos.x, p[e.pathI + 1] - pos.z) + 0.2 : Infinity);
+      const d = this.ray(pos.x, pos.y + 0.55, pos.z, fx, 0, fz, reach);
+      e.blocked = d < reach && !this.world.nav.clearLine(pos.x, pos.z, pos.x + fx * (d + 0.3), pos.z + fz * (d + 0.3));
+    }
     const stuckInside = !this.walkable(pos.x, pos.z);   // 万一被挤进了不可走的格子：放它自己走出来
     if ((!this.walkable(nx, nz) && !stuckInside) || (e.blocked && (!lunging || e.esT < 0.3))) {
       if (e.blocked) {
