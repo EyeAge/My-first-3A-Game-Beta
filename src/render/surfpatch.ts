@@ -72,6 +72,17 @@ const VERT_BODY = /* glsl */ `
     surfWorld = instanceMatrix * surfWorld;
   #endif
   vSurfPos = (modelMatrix * surfWorld).xyz;
+  #if defined( USE_INSTANCING ) && defined( USE_MAP )
+  { // 同一个模型摆很多份的时候（八百只集装箱只有二十几种几何），每一份的贴图坐标都一样：
+    // 同一块污渍、同一簇掉漆出现在每只箱子的同一个位置，三只白箱子摞在一起就是三个一模一样的黑印。
+    // 所以按"这一份摆在世界的哪里"把贴图整体挪开一段：位置不同，挪的量就不同，采到的是贴图上不同的地方。
+    // 一份模型里所有的零件挪的是同一个量，零件之间的花纹照样对得上；集装箱的精 / 中 / 简三档摆在同一个位置，换档时斑驳也不会跳。
+    // 只对实例化的网格做：单独摆的东西不存在"长得一模一样"的问题，而且有些是特意和几何对齐过的（车间掉下来的那两张波纹板）。
+    vec3 surfOrigin = (modelMatrix * instanceMatrix[3]).xyz;   // 矩阵的第 4 列就是"原点被挪到了哪"
+    // 位置和两个随手取的方向各点乘一次，取小数部分：得到两个 0…1 之间、看起来没有规律的数。贴图是循环铺的，挪 0…1 张图就够了
+    vMapUv += fract(vec2(dot(surfOrigin, vec3(0.731, 0.317, 0.523)), dot(surfOrigin, vec3(0.419, 0.613, 0.877))));
+  }
+  #endif
 #endif
 #if SURF_TINT == 1
   // 漆面要把"明暗"和"颜色"分开传（原因见片元着色器里染色的那一段）。
