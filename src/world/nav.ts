@@ -12,6 +12,15 @@ import type { Colliders } from './colliders';
 const CELL = 0.5;
 /** 障碍物往外"长胖"多少（米）。敌人被当成一个点来找路，所以要把障碍加粗，身子才不会蹭着墙走。 */
 const PAD = 0.5;
+/**
+ * 细柱子：水平两个方向都不超过 POLE_MAX 的盒子（防撞柱、灯杆、标志牌立柱、斜支着的箱门被切成的一小段段）。
+ * 它们只长胖 POLE_PAD，而且按"格子中心在不在范围里"来算，不像墙那样"沾到一点边就整格封掉"。
+ * 为什么要区别对待：柱子常常成排地立着，专门留出只够人过的口子——场院西南角的小门里两根防撞柱相距 1.2 米，
+ * 开着的箱门中间剩 1.2 米。按墙的办法每根往两边各封半米再凑整到格线，一根 17 厘米的柱子要占掉一米半，这些口子就全堵死了：
+ * 玩家钻得过去，敌人却得绕七十多米，或者干脆进不了箱子。
+ * 0.3 米大约是机器狗半个身子宽：格子中心离柱子表面不到这么近的才封，这样 1 米出头的口子中间总能剩下一格。
+ */
+const POLE_MAX = 0.6, POLE_PAD = 0.3;
 /** 顶面比这还低的盒子可以直接迈上去（门槛、托盘、最下面两级楼梯），不算障碍。 */
 const STEP_OVER = 0.47;
 /** 底面比这还高的盒子在头顶上（门楣、夹层楼板），人从下面走过去，也不算障碍。 */
@@ -48,12 +57,20 @@ export class NavGrid {
     this.cost = new Float32Array(n); this.from = new Int32Array(n); this.state = new Uint8Array(n);
 
     // ---- 第一步：把每个碰撞盒"压"到格子上。只有两种盒子不算障碍：矮到能迈过去的，和高到在头顶上的。
-    // 灯杆、防撞柱、标志牌的立柱这些细东西也照算：半米一格的网格里，一根柱子只占两三格，敌人绕一步就过去了
     for (const b of col.boxes) {
       if (b.maxY < STEP_OVER || b.minY > HEADROOM) continue;
-      // 减去的那一丁点是为了：盒子的边正好落在格线上时，不把只是"挨着"的那一排格子也算进去
-      const x0 = Math.max(0, Math.floor((b.minX - PAD - minX) / CELL + 1e-6)), x1 = Math.min(w - 1, Math.floor((b.maxX + PAD - minX) / CELL - 1e-6));
-      const z0 = Math.max(0, Math.floor((b.minZ - PAD - minZ) / CELL + 1e-6)), z1 = Math.min(h - 1, Math.floor((b.maxZ + PAD - minZ) / CELL - 1e-6));
+      let x0: number, x1: number, z0: number, z1: number;
+      if (b.maxX - b.minX <= POLE_MAX && b.maxZ - b.minZ <= POLE_MAX) {
+        // 细柱子：只封"中心落在柱子外扩 POLE_PAD 范围里"的格子。第 i 格的中心在 (i + 0.5) × CELL，所以两头各减半格再取整。
+        // 外扩后的范围至少 0.6 米宽，比一格大，所以每根柱子至少封住一格，不会漏
+        x0 = Math.max(0, Math.ceil((b.minX - POLE_PAD - minX) / CELL - 0.5)); x1 = Math.min(w - 1, Math.floor((b.maxX + POLE_PAD - minX) / CELL - 0.5));
+        z0 = Math.max(0, Math.ceil((b.minZ - POLE_PAD - minZ) / CELL - 0.5)); z1 = Math.min(h - 1, Math.floor((b.maxZ + POLE_PAD - minZ) / CELL - 0.5));
+      } else {
+        // 墙、箱子这些大家伙：外扩 PAD 之后沾到边的格子全封。
+        // 减去的那一丁点是为了：盒子的边正好落在格线上时，不把只是"挨着"的那一排格子也算进去
+        x0 = Math.max(0, Math.floor((b.minX - PAD - minX) / CELL + 1e-6)); x1 = Math.min(w - 1, Math.floor((b.maxX + PAD - minX) / CELL - 1e-6));
+        z0 = Math.max(0, Math.floor((b.minZ - PAD - minZ) / CELL + 1e-6)); z1 = Math.min(h - 1, Math.floor((b.maxZ + PAD - minZ) / CELL - 1e-6));
+      }
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) blocked[z * w + x] = 1;
     }
     // 最外面 1 米（两圈格子）也封上：一来敌人不会贴着地图边缘走、不会从码头沿掉进海里，
