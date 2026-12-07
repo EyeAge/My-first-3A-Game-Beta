@@ -225,8 +225,11 @@ interface Leg {
   homeX: number; homeZ: number;                    // 站立时脚底相对身体中心的位置
   side: number; fore: number;                      // 左右（±1）、前后（±1）
 }
-/** 一只脚：位置是世界坐标。不迈步的时候它一动不动，所以不会"滑步"。 */
-interface Foot { x: number; y: number; z: number; fromX: number; fromZ: number; toX: number; toZ: number; slideX: number; slideZ: number }
+/**
+ * 一只脚：位置是世界坐标。不迈步的时候它一动不动，所以不会"滑步"。
+ * g 是这只脚踩着的地面有多高（车间里的地坪比外面高 3 厘米，托盘、路沿更高），fromG / toG 是迈步的起点和落点各自的地面高度。
+ */
+interface Foot { x: number; y: number; z: number; g: number; fromX: number; fromZ: number; fromG: number; toX: number; toZ: number; toG: number; slideX: number; slideZ: number }
 
 export interface Hound extends Walker {
   kind: 'hound';
@@ -374,7 +377,8 @@ export class Enemies {
     const rig = instantiate(rigDef(kind), { body: bodyMat, accent: ACCENT, dark: DARK, steel: STEEL, eye: eyeMat, glow: glow ?? eyeMat, blur: BLUR });
     const group = new THREE.Group();
     group.add(rig.mesh);
-    const y = kind === 'gull' ? opts.y ?? 9 : 0;
+    // 无人机出生在半空；地面单位出生在脚下那块地面的高度（露天是 0，车间的地坪是 0.03）
+    const y = kind === 'gull' ? opts.y ?? 9 : this.groundAt(x, 0, z);
     group.position.set(x, y, z);
     this.group.add(group);
     const alert = opts.alert ?? null;
@@ -417,7 +421,7 @@ export class Enemies {
         e = {
           ...walker, kind, legs,
           // 四只脚一开始就放在各自的"标准落脚点"上
-          feet: legs.map((l) => { const fx = x + l.homeX * cos + l.homeZ * sin, fz = z - l.homeX * sin + l.homeZ * cos; return { x: fx, y: 0, z: fz, fromX: fx, fromZ: fz, toX: fx, toZ: fz, slideX: 0, slideZ: 0 }; }),
+          feet: legs.map((l) => { const fx = x + l.homeX * cos + l.homeZ * sin, fz = z - l.homeX * sin + l.homeZ * cos, g = this.groundAt(fx, y, fz); return { x: fx, y: g, z: fz, g, fromX: fx, fromZ: fz, fromG: g, toX: fx, toZ: fz, toG: g, slideX: 0, slideZ: 0 }; }),
           swing: -1, swingT: 0, swingDur: 0.2, lift: 0.07, lastPair: 1, idleT: 0,
           sY: { x: 0, v: 0 }, sP: { x: 0, v: 0 }, sR: { x: 0, v: 0 }, sL: { x: 0, v: 0 }, sA: { x: 0, v: 0 }, sA2: { x: 0, v: 0 },
           headYaw: 0, headPitch: 0, jaw: 0.02, turretYaw: 0, turretPitch: 0, vy: 0, dieRoll: 0, diePitch: 0,
@@ -587,6 +591,11 @@ export class Enemies {
   }
   /** 从 (x, y, z) 往正下方看，最先碰到的表面有多高（地面是 0）。 */
   private surfaceBelow(x: number, y: number, z: number) { return y - this.ray(x, y, z, 0, -1, 0, y); }
+  /**
+   * 地面单位的脚该踩多高：从脚下往上半米的地方朝下看。这样迈得上去的矮东西（车间 3 厘米的地坪、托盘、路沿）会被踩在脚下，
+   * 而头顶的货架、身边比半米高的箱子不会被当成"地面"。base 是它现在站的高度。
+   */
+  private groundAt(x: number, base: number, z: number) { return this.surfaceBelow(x, base + 0.5, z); }
   /**
    * 这个点是不是在车间的屋顶底下：水平位置在室内范围里，而且往上看得到屋面（屋顶上方的无人机往上看是天）。
    * was 是上一次的结论：已经在屋里的，只要还没出室内范围就一直算在屋里 —— 屋面上有几个破洞，
@@ -1230,6 +1239,10 @@ export class Enemies {
     }
 
     this.steer(e, dt, player, dx, dz, dist);
+    // 站的高度跟着脚下的地面走：机器狗取四只脚各自踩着的地面的平均（每只脚落地时自己量，见 gait），守卫直接量身体正下方。
+    // 不这么做的话它们永远站在 y = 0：进了车间，脚会陷进 3 厘米厚的地坪里
+    const ground = e.kind === 'hound' ? (e.feet[0].g + e.feet[1].g + e.feet[2].g + e.feet[3].g) / 4 : this.groundAt(pos.x, pos.y, pos.z);
+    pos.y = damp(pos.y, ground, 14, dt);
     this.updateLens(e, dt, t, 3.5);
 
     // ---- 血量低于四成：背上冒烟，偶尔迸火星
@@ -1403,7 +1416,8 @@ export class Enemies {
       for (const i of TROT_PAIRS[e.swing]) {
         const f = e.feet[i];
         f.x = f.fromX + (f.toX - f.fromX) * s; f.z = f.fromZ + (f.toZ - f.fromZ) * s;
-        f.y = Math.sin(Math.PI * k) * e.lift;                        // 脚走一条弧线：中途最高
+        f.g = f.fromG + (f.toG - f.fromG) * s;                       // 起点和落点的地面不一样高（比如正迈上车间的地坪）：边迈边过渡
+        f.y = f.g + Math.sin(Math.PI * k) * e.lift;                  // 脚走一条弧线：中途最高
       }
       if (e.swingT >= 1) {
         e.sY.v -= 0.12 + e.speed * 0.02;                             // 落脚：身体往下一顿
@@ -1430,9 +1444,10 @@ export class Enemies {
         e.swing = pair; e.swingT = 0; e.swingDur = dur; e.lift = 0.065 + Math.min(0.09, pace * 0.015);   // 走得越快抬脚越高
         for (const i of TROT_PAIRS[pair]) {
           const f = e.feet[i];
-          f.fromX = f.x; f.fromZ = f.z;
+          f.fromX = f.x; f.fromZ = f.z; f.fromG = f.g;
           home(i, pos.x + vx * dur * 1.5, pos.z + vz * dur * 1.5, e.yaw + e.yawRate * dur * 1.5);         // 落点多往前探半步：落地时脚在身体前面，才有得蹬
           f.toX = _home.x; f.toZ = _home.z;
+          f.toG = this.groundAt(f.toX, pos.y, f.toZ);                                                    // 落点那儿的地面有多高：抬脚之前先量好
         }
       }
     }
@@ -1521,7 +1536,7 @@ export class Enemies {
       // 四只脚各自往外滑开：左右 16~36 厘米、前后 5~27 厘米。身体落下去的同时腿被这样"劈"开
       e.feet.forEach((f, i) => {
         const l = e.legs[i], out = l.side * (0.16 + rnd() * 0.2), along = l.fore * (0.05 + rnd() * 0.22) + (rnd() - 0.5) * 0.1;
-        f.y = 0;                                                     // 正抬着的脚直接落地
+        f.y = f.g;                                                   // 正抬着的脚直接落地
         f.slideX = out * cos + along * sin; f.slideZ = -out * sin + along * cos;
       });
       e.swing = -1; e.speed *= 0.3;
@@ -1617,7 +1632,7 @@ export class Enemies {
         if (e.vy < -1.2) {
           const [vol, pan] = this.spatial(pos);
           audio.crash(vol, pan);
-          for (let i = 0; i < 8; i++) { const a = (i + rnd()) * 0.785; effects.puff(_a.set(pos.x + Math.cos(a) * 0.3, 0.1, pos.z + Math.sin(a) * 0.3), { size: 0.6, life: 0.8, color: 0x7f7a73, rise: 0.15, count: 1, alpha: 0.3, vx: Math.cos(a) * 2.5, vz: Math.sin(a) * 2.5 }); }
+          for (let i = 0; i < 8; i++) { const a = (i + rnd()) * 0.785; effects.puff(_a.set(pos.x + Math.cos(a) * 0.3, pos.y + 0.1, pos.z + Math.sin(a) * 0.3), { size: 0.6, life: 0.8, color: 0x7f7a73, rise: 0.15, count: 1, alpha: 0.3, vx: Math.cos(a) * 2.5, vz: Math.sin(a) * 2.5 }); }
         }
         e.vy = -e.vy * 0.22;
       }
@@ -1697,15 +1712,15 @@ export class Enemies {
         e.knelt = true;
         const [vol, pan] = this.spatial(pos);
         audio.crash(vol, pan, 1.3);
-        effects.dust(_a.set(pos.x + Math.sin(e.yaw) * 0.5, 0.05, pos.z + Math.cos(e.yaw) * 0.5), 0, 1, 0, 3);
+        effects.dust(_a.set(pos.x + Math.sin(e.yaw) * 0.5, pos.y + 0.05, pos.z + Math.cos(e.yaw) * 0.5), 0, 1, 0, 3);
       }
       if (!e.fell && D >= 1.55) {
         e.fell = true;
         const [vol, pan] = this.spatial(pos);
         audio.crash(vol, pan, 1.7);
         const fx = pos.x + Math.sin(e.yaw) * 1.4, fz = pos.z + Math.cos(e.yaw) * 1.4;
-        for (let i = 0; i < 10; i++) { const a = (i + rnd()) * 0.628; effects.puff(_a.set(fx + Math.cos(a) * 0.5, 0.12, fz + Math.sin(a) * 0.5), { size: 0.9, life: 1, color: 0x7f7a73, rise: 0.15, count: 1, alpha: 0.3, vx: Math.cos(a) * 3.2, vz: Math.sin(a) * 3.2 }); }
-        effects.sparks(_a.set(fx, 0.3, fz), 0, 1, 0, 14);
+        for (let i = 0; i < 10; i++) { const a = (i + rnd()) * 0.628; effects.puff(_a.set(fx + Math.cos(a) * 0.5, pos.y + 0.12, fz + Math.sin(a) * 0.5), { size: 0.9, life: 1, color: 0x7f7a73, rise: 0.15, count: 1, alpha: 0.3, vx: Math.cos(a) * 3.2, vz: Math.sin(a) * 3.2 }); }
+        effects.sparks(_a.set(fx, pos.y + 0.3, fz), 0, 1, 0, 14);
         const p = this.player;
         if (p) p.addShake(clamp(1 - p.pos.distanceTo(pos) / 14, 0, 1) * 0.3);       // 两百多公斤的铁疙瘩砸在地上，近处能感到一震
       }
