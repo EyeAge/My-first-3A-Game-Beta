@@ -233,22 +233,25 @@ async function boot() {
       }
       if (player.landed) {
         audio.land(inPuddle, player.surface);
-        if (inPuddle) effects.splash(player.pos, 0.9); else effects.landDust(player.pos); // 跳进水洼是一大片水花，落在别处只扬起一圈尘
+        // 跳进水洼是一大片水花；落在别处，摔得够重（落地速度超过每秒 5 米，差不多是从半米多高的地方跳下来）才扬起一圈尘
+        if (inPuddle) effects.splash(player.pos, 0.9); else if (player.landSpeed > 5) effects.landDust(player.pos);
       }
       if (player.inWater) {
-        // 掉进海里：捞回岸上，扣一点血
+        // 掉进海里：捞回岸上、转过身背对着海（免得一抬脚又走下去），镜头狠狠晃一下，扣一点血
         effects.splash(tmp.set(player.pos.x, -1.7, player.pos.z), 2.2);
         player.pos.set(QUAY_X - 4, 0, clamp(player.pos.z, -94, 94)); player.vel.set(0, 0, 0);
+        player.yaw += Math.PI; player.addShake(0.6);
         player.takeDamage(12, null, mission.time); audio.hurt();
-        ui.hint('已从水中获救', 3);
+        ui.hint('已从水中获救', 2.5);
       }
       player.applyCamera(camera, t);
       camera.updateMatrixWorld();
       weapon.update(dt, t, input, player, port.colliders, enemies, { colliders: port.colliders, nav: port.nav, effects, decals, audio, camera }, mission.stats, input.ads);
       enemies.update(dt, t, player);
       mission.update(dt, input);
-      const fov = lerp(settings.fov, settings.fov * 0.7, weapon.ads) + (player.sprinting ? 5 : 0);
-      if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = damp(camera.fov, fov, 12, dt); camera.updateProjectionMatrix(); }
+      // 视野：冲刺时放宽 6°（有"冲出去"的感觉），开镜时收到七成。开镜的过程本身已经是一条平滑曲线，视野紧跟着它走（30）；别的变化慢一些（7）
+      const fov = lerp(settings.fov + (player.sprinting ? 6 : 0), settings.fov * 0.7, weapon.ads);
+      if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = damp(camera.fov, fov, weapon.ads > 0.02 && weapon.ads < 0.98 ? 30 : 7, dt); camera.updateProjectionMatrix(); }
 
       // 阵亡：先不弹界面 —— 镜头倒地、画面褪色变暗（下面 dead 那一支），1.5 秒后才出"任务失败"
       if (!player.alive) { setState('dead'); input.releaseLock(); audio.fail(); deadT = 0; }

@@ -7,7 +7,7 @@ import type { NavGrid } from '../world/nav';
 import type { Decals } from '../render/decals';
 import { isPuddleAt } from '../world/groundmask';
 import { BOUNDS, QUAY_X } from '../world/port';
-import type { Player } from './player';
+import { SPEED_SCALE, type Player } from './player';
 import { plating } from './plating';
 import { instantiate, rigDef } from './rig';
 
@@ -35,12 +35,9 @@ export type Mode = 'patrol' | 'investigate' | 'engage' | 'search';
 // ---------------------------------------------------------------------------
 // 1. 参数表
 
-/**
- * 我们的玩家比参考跑得快（走 5.2 / 冲刺 8.4 米每秒，参考是 3.8 / 6.4），因为我们的港区比参考大得多。
- * 凡是"和玩家比快慢"的数字（机器狗的速度、"玩家移动越快越难打中"的系数）都按这个比例换算，
- * 这样"狗比你走路快一点、比你冲刺慢"的关系和参考保持一致。
- */
-const SPEED_SCALE = 5.2 / 3.8;
+// 关于速度：我们的玩家比参考跑得快（走 5.2 / 冲刺 8.4 米每秒，参考是 3.8 / 6.4），因为我们的港区比参考大得多。
+// 凡是"和玩家比快慢"的数字（机器狗的速度、"玩家移动越快越难打中"的系数）都按 SPEED_SCALE（player.ts）这个比例换算，
+// 这样"狗比你走路快一点、比你冲刺慢"的关系和参考保持一致。
 
 /** 感知：所有敌人共用。 */
 const SENSE = {
