@@ -59,6 +59,14 @@ export const WATER_LEVEL = 0.385;
 const DEPTH_GAIN = 2.5;
 /** 每个洼地统一再挖深一点。和水位线一样是全局旋钮，但只影响手摆的洼地，不影响噪声自己形成的水。 */
 const BASIN_EXTRA = 0.02;
+/**
+ * 墙根和箱脚的那一圈“潮湿带”：东西和地面相接的地方，地面往下沉一点。
+ * 道理是雨水顺着立面淌下来、被立面挡住去路、太阳又晒不到，所以箱脚和墙根总是比旁边更湿更黑，低一点的地方干脆积一道水。
+ * 没有这一圈，箱子像是“摆”在一张干净的地面上；有了它，才像在那里放了很久。
+ * reach 是这一圈从立面往外多宽（米）；sink 是贴着立面处往下沉多少（高度单位，手摆的洼地是 0.16–0.27，所以这只是很浅的一道）；
+ * minSide / minArea：太小的东西（防撞柱、围栏的立柱、油桶）不算，脚下一圈水反而像画上去的。
+ */
+const FOOT = { reach: 0.7, sink: 0.11, minSide: 0.5, minArea: 0.6 };
 /** 洼地轮廓被噪声推歪的幅度，相对于它较短的那个半径（0 就是正椭圆）。 */
 const BASIN_WARP = 0.45;
 /** 水深超过这个值才算“踩得到水”。比 0 略大，是因为着色器还会用噪声把水边咬碎，贴着岸线的那几厘米说不准。 */
@@ -431,6 +439,24 @@ export function bakeGroundMask(quayX: number, res = 1024, obstacles: Footprint[]
     }
   }
 
+  // 墙根和箱脚的潮湿带（见 FOOT）：每个像素记下“离最近的一个立面有多近”，0 = 不挨着，1 = 紧贴着。
+  // 取最大值而不是累加：两只箱子并排时，夹缝里的地面不该比别处沉两倍
+  const foot = new Float32Array(res * res);
+  const standing = obstacles.filter((o) => Math.min(o.maxX - o.minX, o.maxZ - o.minZ) >= FOOT.minSide && (o.maxX - o.minX) * (o.maxZ - o.minZ) >= FOOT.minArea);
+  for (const o of [...standing, ...ROOFED]) {
+    const i0 = Math.max(0, Math.floor(px(o.minX - FOOT.reach))), i1 = Math.min(res - 1, Math.ceil(px(o.maxX + FOOT.reach)));
+    const j0 = Math.max(0, Math.floor(pz(o.minZ - FOOT.reach))), j1 = Math.min(res - 1, Math.ceil(pz(o.maxZ + FOOT.reach)));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = x0 + (i + 0.5) * dx, z = z0 + (j + 0.5) * dz;
+      const d = Math.hypot(Math.max(o.minX - x, 0, x - o.maxX), Math.max(o.minZ - z, 0, z - o.maxZ));   // 到占地矩形的距离，矩形里面是 0
+      if (d >= FOOT.reach) continue;
+      const near = 1 - d / FOOT.reach;
+      // 沿着墙根不是处处一样：用 2 米多一段的噪声让它时宽时窄，有的地方几乎没有
+      const amount = near * Math.sqrt(near) * (0.3 + 0.7 * smooth(0.38, 0.62, fractalNoise(x / 2.3, z / 2.3, 131, 2)));
+      if (amount > foot[j * res + i]) foot[j * res + i] = amount;
+    }
+  }
+
   // 第二步：逐像素算高度和另外三个通道
   const data = new Uint8Array(res * res * 4);
   for (let j = 0; j < res; j++) {
@@ -442,7 +468,7 @@ export function bakeGroundMask(quayX: number, res = 1024, obstacles: Footprint[]
       const x = x0 + (i + 0.5) * dx, k = j * res + i;
       // 自然的高低不平：8.5 米的大起伏（约 ±0.15）加 2.4 米的小坑洼（约 ±0.07）
       let height = 0.5 + (fractalNoise(x / 8.5, z / 8.5, 11, 4) - 0.47) * 0.3 + (fractalNoise(x / 2.4, z / 2.4, 23, 3) - 0.5) * 0.14;
-      height -= carve[k];
+      height -= carve[k] + FOOT.sink * foot[k];
       // 路拱：主干道中线比两边高一点，水往两边走
       const across = (x - ROAD_X) / ROAD_HALF;
       if (across > -1 && across < 1 && z > -98 && z < 98) height += 0.04 * (1 - across * across);
@@ -459,8 +485,8 @@ export function bakeGroundMask(quayX: number, res = 1024, obstacles: Footprint[]
       }
       data[k * 4] = Math.round(clamp01(0.5 + (height - WATER_LEVEL) * DEPTH_GAIN) * 255);
 
-      // 潮湿度：5.5 米的斑块，低处更潮
-      data[k * 4 + 1] = Math.round(clamp01(0.5 + (fractalNoise(x / 5.5, z / 5.5, 41, 3) - 0.5) * 1.5 + (0.5 - height) * 0.9) * (1 - roofed) * 255);
+      // 潮湿度：5.5 米的斑块，低处更潮；墙根和箱脚不会有干斑
+      data[k * 4 + 1] = Math.round(clamp01(0.5 + (fractalNoise(x / 5.5, z / 5.5, 41, 3) - 0.5) * 1.5 + (0.5 - height) * 0.9 + 0.35 * foot[k]) * (1 - roofed) * 255);
 
       // 油渍：1.4 米的小斑，只出现在 9 米尺度的“油区”里；再加上车道正中间一条断断续续的滴油带（车底的油滴在两排轮子之间）
       let oil = smooth(0.6, 0.78, fractalNoise(x / 1.4, z / 1.4, 77, 4)) * smooth(0.47, 0.62, fractalNoise(x / 9, z / 9, 91, 2));
