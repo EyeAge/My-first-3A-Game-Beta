@@ -262,6 +262,16 @@ export class GameAudio {
     this.tone({ freq: 4300 + Math.random() * 600, dur: 0.07, gain: 0.05 * vol, pan, delay: 0.05 + Math.random() * 0.04 });
     this.tone({ freq: 5600 + Math.random() * 900, dur: 0.05, gain: 0.04 * vol, pan, delay: 0.12 + Math.random() * 0.06 });
   }
+  /**
+   * 弹壳落地：黄铜空壳磕在地上"叮"的一声 —— 一个很高的正弦音加一个不成整数倍的泛音，几十毫秒就没了。
+   * 落在钢板上更亮一些（音调高一成）；落进水洼就只是轻轻一声"咚"。连射时一秒会落下十来枚，所以音量给得很小。
+   */
+  shellBounce(vol: number, pan: number, on: 'concrete' | 'metal' | 'water' = 'concrete') {
+    if (on === 'water') { this.tone({ freq: 700, freqEnd: 1500, dur: 0.06, gain: 0.03 * vol, pan }); return; }
+    const pitch = (on === 'metal' ? 1.12 : 1) * (0.94 + Math.random() * 0.12), gain = (on === 'metal' ? 0.05 : 0.04) * vol;
+    this.tone({ freq: 4700 * pitch, dur: 0.09, gain, pan });
+    this.tone({ freq: 7350 * pitch, dur: 0.05, gain: gain * 0.5, pan });
+  }
   enemyShot(vol: number, pan: number) {
     this.tone({ freq: 880, freqEnd: 180, dur: 0.2, type: 'sawtooth', gain: 0.16 * vol, pan });
     this.burst({ dur: 0.1, freq: 2600, freqEnd: 700, gain: 0.14 * vol, pan });

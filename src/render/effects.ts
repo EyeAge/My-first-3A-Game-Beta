@@ -471,6 +471,8 @@ export class Effects {
 
   /** 抛出一枚弹壳。 */
   shell(pos: THREE.Vector3, vx: number, vy: number, vz: number) { this.shells.add(pos.x, pos.y, pos.z, vx, vy, vz); }
+  /** 弹壳落地（每枚只报头两次弹跳）时要做的事：音效那边用它放"叮"的一声。参数是落点。 */
+  set onShellBounce(fn: ((x: number, y: number, z: number) => void) | null) { this.shells.onBounce = fn; }
 
   // ------------------------------------------------------------------ 枪口焰和曳光
 
