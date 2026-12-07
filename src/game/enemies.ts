@@ -133,7 +133,10 @@ const HOUND_POSE = {
   // 所以走得越快身体压得越低，给腿留出前后迈步的余量：下沉量 = dropBase + 速度 × dropPerSpeed，不超过 dropMax
   dropBase: 0.03, dropPerSpeed: 0.02, dropMax: 0.15,
   collapse: -0.47,     // 瘫倒时身体中心比站立时低多少：正好是肚皮贴地
-  muzzleY: 1.085, muzzleZ: 0.47,   // 背上那门炮的炮口
+  // 背上的炮塔（位置和 rig.ts 里的骨骼一致）：俯仰轴在机身坐标的 (0, gunY, gunZ)，炮口在它前方 barrel 米、高 barrelUp 米
+  gunY: 1.08, gunZ: -0.03, barrel: 0.5, barrelUp: 0.005,
+  turretRate: 4.5,                 // 炮塔每秒最多转多少弧度
+  pitchUp: -0.9, pitchDown: 0.16,  // 炮管俯仰的范围（负的是抬高）。往下只能压一点点：再低炮管就戳进背上的壳里了
   headY: 0.95, headZ: 0.98,        // 头（弱点）的中心
   headDroop: 0.4,                  // 瘫倒后头垂下多少（弧度）：我们的狗头长，再多嘴就戳进地里了
 };
@@ -233,6 +236,7 @@ export interface Hound extends Walker {
   sY: Spring; sP: Spring; sR: Spring; sL: Spring;
   sA: Spring; sA2: Spring;                         // 天线
   headYaw: number; headPitch: number; jaw: number;
+  turretYaw: number; turretPitch: number;          // 炮塔相对身体转了多少、炮管俯仰多少（负的是抬高）
   vy: number; dieRoll: number; diePitch: number;   // 瘫倒：下落速度、最终歪向哪边、最终的俯仰
 }
 
@@ -416,7 +420,7 @@ export class Enemies {
           feet: legs.map((l) => { const fx = x + l.homeX * cos + l.homeZ * sin, fz = z - l.homeX * sin + l.homeZ * cos; return { x: fx, y: 0, z: fz, fromX: fx, fromZ: fz, toX: fx, toZ: fz, slideX: 0, slideZ: 0 }; }),
           swing: -1, swingT: 0, swingDur: 0.2, lift: 0.07, lastPair: 1, idleT: 0,
           sY: { x: 0, v: 0 }, sP: { x: 0, v: 0 }, sR: { x: 0, v: 0 }, sL: { x: 0, v: 0 }, sA: { x: 0, v: 0 }, sA2: { x: 0, v: 0 },
-          headYaw: 0, headPitch: 0, jaw: 0.02, vy: 0, dieRoll: 0, diePitch: 0,
+          headYaw: 0, headPitch: 0, jaw: 0.02, turretYaw: 0, turretPitch: 0, vy: 0, dieRoll: 0, diePitch: 0,
         };
       } else {
         e = { ...walker, kind, move: 0, anim: rnd() * 6, aimYaw: 0, aimPitch: -0.25, guardK: 0, recoil: 0, hitK: 0, hitSide: 1, anchor: 0, anchorZ: 0, fallSide: 1, knelt: false, fell: false };
@@ -1173,7 +1177,7 @@ export class Enemies {
         }
         case 'aim': case 'cool': {                      // 站定、转向玩家，等冷却、等令牌
           e.wantYaw = face; e.esT += dt;
-          const aimOff = e.kind === 'guard' ? e.aimYaw : 0;            // 守卫的上身能自己转，炮口朝向 = 身体朝向 + 上身转角
+          const aimOff = e.kind === 'guard' ? e.aimYaw : e.turretYaw;  // 炮口朝向 = 身体朝向 + 守卫的上身（机器狗的炮塔）自己转过的角度
           if (e.los) {
             if (dist < S.rangeMin * 0.62 && e.esT > 0.8) this.pickFirePos(e, player);                             // 太近了：拉开距离
             else if (e.cool <= 0 && player.alive && Math.abs(wrap(face - e.yaw - aimOff)) < 0.14 && this.requestToken(e)) {
@@ -1306,7 +1310,11 @@ export class Enemies {
   private houndShot(e: Hound, player: Player) {
     const { effects, audio, decals } = this.world, S = e.spec;
     const sin = Math.sin(e.yaw), cos = Math.cos(e.yaw);
-    const mx = e.pos.x + sin * HOUND_POSE.muzzleZ + cos * e.sL.x, my = e.pos.y + HOUND_POSE.muzzleY + e.sY.x - e.crouch, mz = e.pos.z + cos * HOUND_POSE.muzzleZ - sin * e.sL.x;
+    // 炮口在哪：从俯仰轴出发，沿炮管走 barrel 米。先按炮管的俯仰转（绕横轴），再按炮塔的朝向转（绕竖轴），得到机身坐标里的位置 (lx, ly, lz)；
+    // 最后按身体的朝向转到世界里。身体自己的点头、侧倾只有几度，这里不计
+    const P = HOUND_POSE, sp = Math.sin(e.turretPitch), cp = Math.cos(e.turretPitch), reach = P.barrelUp * sp + P.barrel * cp;
+    const lx = e.sL.x + Math.sin(e.turretYaw) * reach, ly = P.gunY + e.sY.x - e.crouch + P.barrelUp * cp - P.barrel * sp, lz = P.gunZ + Math.cos(e.turretYaw) * reach;
+    const mx = e.pos.x + lx * cos + lz * sin, my = e.pos.y + ly, mz = e.pos.z - lx * sin + lz * cos;
     let dx = player.pos.x - mx, dy = player.pos.y + player.height * 0.56 - my, dz = player.pos.z - mz;
     const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
     const s = this.spread(e, S.spreadFar, S.spreadNear, 0.3);
@@ -1451,6 +1459,16 @@ export class Enemies {
       wantPitch = clamp(Math.atan2(-(lookY - (e.pos.y + HOUND_POSE.headY)), Math.hypot(hx, hz)), -0.6, 0.5);
     } else { wantYaw = Math.sin(t * 0.7 + e.phase) * 0.5 + clamp(e.yawRate * 0.25, -0.6, 0.6); wantPitch = 0.05; }
     e.headYaw = damp(e.headYaw, wantYaw, 7, dt); e.headPitch = damp(e.headPitch, wantPitch, 7, dt);
+    // ---- 炮塔：交战时自己转过去对准玩家（身体不用正对着人也能开火）；平时慢慢地左右扫
+    const P = HOUND_POSE;
+    let aimYaw: number, aimPitch = 0;
+    if (e.mode === 'engage') {
+      const tx = lookX - e.pos.x, tz = lookZ - e.pos.z;
+      aimYaw = wrap(Math.atan2(tx, tz) - e.yaw);
+      aimPitch = clamp(Math.atan2(-(lookY - (e.pos.y + P.gunY)), Math.hypot(tx, tz)), P.pitchUp, P.pitchDown);
+    } else { e.scan += dt * 0.5; aimYaw = Math.sin(e.scan * 0.9 + e.phase) * 1.1; }
+    e.turretYaw += clamp(wrap(aimYaw - e.turretYaw), -P.turretRate * dt, P.turretRate * dt);
+    e.turretPitch += (aimPitch - e.turretPitch) * (1 - Math.exp(-10 * dt));
     this.poseHound(e, Math.sin(t * 1.7 + e.phase) * 0.004);
   }
 
@@ -1465,6 +1483,8 @@ export class Enemies {
     b.neck.rotation.set(e.headPitch * 0.4, e.headYaw * 0.5, 0);
     b.head.rotation.set(e.headPitch * 0.6, e.headYaw * 0.5, 0);
     b.jaw.rotation.x = e.jaw;
+    b.turret.rotation.y = e.turretYaw;
+    b.gun.rotation.x = e.turretPitch - e.sP.x * 0.5;                 // 身体点头时炮管往回找一半，不跟着一起栽下去
     b.tail1.rotation.set(e.sA.x, 0, e.sA2.x); b.tail2.rotation.set(e.sA.x * 0.6, 0, e.sA2.x * 0.6);
     for (let i = 0; i < 4; i++) solveLeg(e.legs[i], e.feet[i]);
   }
@@ -1613,6 +1633,7 @@ export class Enemies {
       e.headPitch += (HOUND_POSE.headDroop - e.headPitch) * (1 - Math.exp(-5 * dt));
       e.headYaw += (e.dieRoll - e.headYaw) * (1 - Math.exp(-3 * dt));
       e.jaw = damp(e.jaw, 0.06, 4, dt);
+      e.turretPitch += (HOUND_POSE.pitchDown - e.turretPitch) * (1 - Math.exp(-4 * dt));   // 炮塔断电，炮管垂下去搭在背上
       // 镜头：约每秒 9.5 次的红光闪烁，1.2 秒内越闪越暗，最后几乎全灭
       const k = D < 1.2 ? (Math.sin(D * 60) > 0.2 ? 1 - D / 1.2 : 0.05) : 0.02;
       e.eyeMat.color.setRGB(6 * k + 0.05, 0.6 * k + 0.01, 0.2 * k);
