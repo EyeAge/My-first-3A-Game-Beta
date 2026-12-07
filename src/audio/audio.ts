@@ -324,10 +324,14 @@ export class GameAudio {
   }
   click() { this.tone({ freq: 660, dur: 0.05, type: 'square', gain: 0.05, to: 'dry' }); }
   relayTick(k: number) { this.tone({ freq: 500 + k * 700, dur: 0.05, type: 'square', gain: 0.05, to: 'dry' }); }
+  /**
+   * 切断了一处中继。设备断电的那一声（在场景里，带混响）立刻响；"目标完成"的两个音晚 0.35 秒才来（照参考）——
+   * 先让柜门弹开、灯变红这些画面上的事发生，提示音再跟上，不和断电声挤在同一瞬间。
+   */
   relayDone() {
-    this.tone({ freq: 523, dur: 0.14, type: 'triangle', gain: 0.2, to: 'dry' });
-    this.tone({ freq: 784, dur: 0.22, type: 'triangle', gain: 0.2, delay: 0.12, to: 'dry' });
-    this.burst({ dur: 0.5, freq: 1200, freqEnd: 90, gain: 0.3 });      // 设备断电的那一声在场景里，带混响
+    this.burst({ dur: 0.5, freq: 1200, freqEnd: 90, gain: 0.3 });
+    this.tone({ freq: 523, dur: 0.14, type: 'triangle', gain: 0.2, delay: 0.35, to: 'dry' });
+    this.tone({ freq: 784, dur: 0.22, type: 'triangle', gain: 0.2, delay: 0.47, to: 'dry' });
   }
   radio() {
     this.burst({ dur: 0.09, freq: 2200, type: 'bandpass', q: 2, gain: 0.1, to: 'dry' });

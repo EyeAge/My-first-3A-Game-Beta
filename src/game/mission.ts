@@ -273,6 +273,7 @@ export class Mission {
   private cutRelay(r: Relay) {
     r.setCut();
     this.cut++; this.hold = 0; this.holdRelay = null; this.cutting = false;
+    this.player.addShake(0.18);                  // 柜门"砰"地弹开的那一下，镜头跟着一震（数值照参考）
     this.audio.relayDone();
     this.ui.feed(`${r.name} 已断开`, true);
     this.weapon.addReserve(90, 180);
