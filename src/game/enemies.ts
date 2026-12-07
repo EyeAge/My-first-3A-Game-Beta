@@ -79,7 +79,7 @@ const GULL = {
   // 进了屋（车间）之后的飞法：屋顶下面挂着一排吊灯（灯盘离地 6 米），所以最高飞到 5.2 米；
   // 目标点离墙至少 1.6 米；穿门洞时压到 2.6 米（门洞净高 4.5 米）
   indoorAltMin: 3.2, indoorAltMax: 5.2, indoorWall: 1.6, indoorClearance: 1.2, doorAlt: 2.6,
-  indoorMax: 3,                                   // 屋里最多同时有几架
+  indoorMax: 2,                                   // 屋里最多同时有几架。车间只有 28×17 米，头顶再多一架就没有躲的地方了
 };
 /** 云台相机（"眼睛"）和炮口在机身坐标里的位置：[上下, 前后]。 */
 const GULL_CAM = { y: -0.25, z: 0.44 }, GULL_MUZZLE = { y: -0.195, z: 0.28 };
