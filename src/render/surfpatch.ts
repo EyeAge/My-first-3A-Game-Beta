@@ -193,8 +193,14 @@ const FRAG_MAP = /* glsl */ `
 
 // ---- 染色：贴图的颜色和材质的颜色怎么合在一起（diffuse 是材质色）
 #if SURF_TINT == 1
-  // 漆 / 金属 / 塑料：贴图 rgb 是不跟着染的覆盖物（锈、底漆、灰），alpha 是"还剩多少漆"
-  diffuseColor.rgb = sampledDiffuseColor.rgb + diffuse * sampledDiffuseColor.a;
+  // 漆 / 金属 / 塑料：贴图 rgb 是不跟着染的覆盖物（锈、底漆、灰），alpha 是"还剩多少漆"。
+  // 漆的颜色 = 材质色 × 顶点色（每个零件的深浅，集装箱则是每只箱子的颜色，见 FRAG_COLOR）。
+  // 注意它只乘在"漆"那一项上：掉漆露出来的锈和底漆、落在上面的灰，不该跟着箱子变蓝变红
+  { vec3 paintColor = diffuse;
+    #ifdef USE_COLOR
+      paintColor *= vColor.rgb;
+    #endif
+    diffuseColor.rgb = sampledDiffuseColor.rgb + paintColor * sampledDiffuseColor.a; }
 #elif SURF_TINT == 2
   // 混凝土上刷漆：漆色跟着混凝土的明暗起伏（0.19 是混凝土的平均亮度），alpha 是漆的覆盖率，掉了的地方露出混凝土
   { float lum = clamp(dot(sampledDiffuseColor.rgb, vec3(0.3333)) / 0.19, 0.55, 1.35);
@@ -273,6 +279,16 @@ const FRAG_NORMAL = /* glsl */ `
 `;
 
 // ---------------------------------------------------------------- 调试：把"湿度"直接画出来
+// ---------------------------------------------------------------- 顶点色 / 实例色
+// three.js 原本在这里把整个颜色乘上顶点色（集装箱的每只一个颜色也是走这条路）。
+// 对"漆面"这一类（SURF_TINT == 1）来说这是错的：贴图里的锈、底漆、灰尘已经叠进颜色里了，再乘一遍箱子的颜色，
+// 蓝箱子上的锈就成了近乎纯黑的斑点。漆面的顶点色已经在上面只乘给了"漆"，这里跳过；别的类型照旧。
+const FRAG_COLOR = /* glsl */ `
+#if SURF_TINT != 1
+  #include <color_fragment>
+#endif
+`;
+
 // 地址栏加 ?surfdebug=1 时生效：红 = 有多湿，绿 = 水珠，蓝 = 有多朝天。调雨湿参数的时候比盯着高光猜要直观得多。
 const FRAG_DEBUG = /* glsl */ `
 #ifdef SURF_DEBUG
@@ -295,6 +311,7 @@ export function patchSurfaceShader(shader: THREE.WebGLProgramParametersWithUnifo
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + FRAG_DECL)
     .replace('#include <map_fragment>', FRAG_MAP)
+    .replace('#include <color_fragment>', FRAG_COLOR)
     .replace('#include <roughnessmap_fragment>', FRAG_ROUGHNESS)
     .replace('#include <metalnessmap_fragment>', FRAG_METALNESS)
     .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
