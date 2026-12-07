@@ -1,7 +1,7 @@
 import type { Surface } from '../world/colliders';
 import { containerBang, foghorn, gullCry, halyard, rainOutdoor, relayHum, seaLoop, windLoop } from './ambience';
 import { alert, groundDie, gullDie, gullFire, houndFire, houndStep, telegraph } from './enemysfx';
-import { stingAllCut, stingComplete, stingDeath, stingObjective } from './music';
+import { musicBrass, musicDrone, musicDrums, musicMotif, musicPulse, stingAllCut, stingComplete, stingDeath, stingObjective } from './music';
 import { alarm, earRing, explosion, hurt, impactConcrete, impactEnemy, impactGlass, impactMetal, impactWater, impactWood, land, radioBlip, relayCut, ricochet, stepWater, uiClick, uiTick, whiz } from './sfx';
 import { fadeEdges, irOutdoor, irShed, normalize, rainInterior, rifleTailIn, rifleTailOut, rotorLoop, servoLoop, stepConcrete, stepMetal, stepWood, thunder } from './synth';
 import { reloadBolt, reloadMagIn, reloadMagOut, rifleDry, rifleShot, rustle, shellBounce } from './weaponsfx';
@@ -12,10 +12,10 @@ import { reloadBolt, reloadMagIn, reloadMagOut, rifleDry, rifleShot, rustle, she
  *   near  —— 玩家自己身上的声音（枪、脚步）：只送一小部分去混响，不然自己的枪声糊成一片；
  *   amb   —— 一直响着的环境声（雨、风、海）：不进混响，整体压到 55%；
  *   dry   —— 界面提示、雷声、枪声的尾音、挨打的闷响：不进混响，也不受"闷耳"和暂停的影响；
- *   music —— 任务节点上的提示乐句。
+ *   music —— 音乐和提示乐句：开枪、爆炸时会被短暂地压低（让位给枪声）。
  */
 type Bus = 'world' | 'near' | 'amb' | 'dry' | 'music';
-/** 游戏此刻在哪个阶段。环境声多响看它。 */
+/** 游戏此刻在哪个阶段。环境声多响、音乐放哪几层都看它。 */
 export type AudioState = 'menu' | 'playing' | 'paused' | 'dead' | 'won';
 /** 敌人的持续音（旋翼 / 伺服电机）。key 用来认"还是不是同一个敌人"；vol、pan、rate 每帧更新。 */
 export interface LoopVoice { key: object; kind: 'rotor' | 'servo'; vol: number; pan: number; rate: number }
@@ -105,6 +105,11 @@ const SOUNDS = {
   hum: loop(relayHum, 0.4, MID),
   rotor: loop(rotorLoop, 0.6, MID),
   servo: loop(servoLoop, 0.42, MID),
+  musicDrone: loop(musicDrone, 0.5, LO),
+  musicPulse: loop(musicPulse, 0.45, LO),
+  musicDrums: loop(musicDrums, 0.7, MID),
+  musicBrass: loop(musicBrass, 0.45, LO),
+  musicMotif: loop(musicMotif, 0.45, LO),
 } satisfies Record<string, Def>;
 type SoundName = keyof typeof SOUNDS;
 const NAMES = Object.keys(SOUNDS) as SoundName[];
@@ -118,12 +123,16 @@ const seedOf = (name: string) => { let h = 2166136261; for (let i = 0; i < name.
 
 /** 各总线的音量。 */
 const BUS: Record<Bus, number> = { world: 1, near: 0.95, amb: 0.55, dry: 1, music: 0.4 };
+/** 音乐的五层，顺序固定：下面每张音量表都按这个顺序写。 */
+const MUSIC: SoundName[] = ['musicDrone', 'musicPulse', 'musicDrums', 'musicBrass', 'musicMotif'];
 /** 敌人的持续音最多同时开几条：再多耳朵也分不清，白占资源。 */
 const MAX_LOOPS = 6;
 /** 海在哪：岸壁的 x 坐标再往外一米。海浪声从这条线上离玩家最近的那一点传过来。 */
 const SHORE_X = 63, SHORE_Z = 95;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+/** 0…1 的平滑台阶：x 在 a 以下是 0，b 以上是 1，中间平滑过渡。 */
+const smooth = (a: number, b: number, x: number) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 /**
  * 声音随距离变轻的规律（"反比"模型，和浏览器自带的三维声一样）：ref 米以内不衰减，再远按 ref / (ref + roll × 多出来的距离) 变轻。
  * ref 越大、roll 越小，这个声音传得越远。
@@ -177,6 +186,16 @@ export class GameAudio {
   private muffleFilter!: BiquadFilterNode;
   /** 闷耳的程度 0…1：挨了打、爆炸离得近时抬起来，之后一秒多慢慢恢复。它控制一个低通滤波器（见 update）。 */
   private muffle = 0;
+  // ---- 音乐
+  private layers: Loop[] = [];
+  private duckGain!: GainNode;
+  /** 音乐让位：开枪、爆炸时猛地压下去，再用零点几秒回来。1 = 不压。 */
+  private duck = 1;
+  /** 游戏说的紧张程度（0.15 平静 / 0.6 附近有敌人 / 1 全面交火），和下面自己数出来的"热度"取大的那个。 */
+  private wanted = 0.15;
+  /** 热度：枪声、挨打、敌人开火都会把它抬起来，没事了再慢慢落回去 —— 所以交火停下之后鼓点不会立刻消失。 */
+  private heat = 0;
+  private intensity = 0;                                      // 最后用来调各层音量的紧张程度（平滑过的）
   // ---- 枪声尾音、敌人的持续音
   private shotN = 0; private sinceShot = 9; private sinceTail = 9; private tailDue = false;
   private voices = new Map<object, Voice>();
@@ -229,7 +248,7 @@ export class GameAudio {
    *               └ near ×0.32 ┴→ 发送 ─→ sendOut → 卷积(室外) ×0.75 ┤       │
    *                                  └→ sendIn  → 卷积(车间) ×0.95 ──┘       │
    *   dry ×1 ────────────────────────────────────────────────────────────────┤
-   *   music ×0.4 ────────────────────────────────────────────────────────────┘
+   *   music ×0.4 → 让位 ─────────────────────────────────────────────────────┘
    *
    * 末端那三级是"保险"：
    *   压缩器 —— 超过 −10 分贝的部分只放过六分之一（一阵交火加一声雷也不会无限叠上去），2 毫秒起效、0.14 秒松开；
@@ -257,7 +276,8 @@ export class GameAudio {
     this.muffleFilter = ctx.createBiquadFilter();
     this.muffleFilter.type = 'lowpass'; this.muffleFilter.frequency.value = 20000; this.muffleFilter.Q.value = 0.5;
     this.muffleFilter.connect(this.pauseGain);
-    this.bus = { world: gain(BUS.world, this.muffleFilter), near: gain(BUS.near, this.muffleFilter), amb: gain(BUS.amb, this.muffleFilter), dry: gain(BUS.dry, master), music: gain(BUS.music, master) };
+    this.duckGain = gain(1, master);
+    this.bus = { world: gain(BUS.world, this.muffleFilter), near: gain(BUS.near, this.muffleFilter), amb: gain(BUS.amb, this.muffleFilter), dry: gain(BUS.dry, master), music: gain(BUS.music, this.duckGain) };
 
     // ---- 两路混响。脉冲响应必须按上下文自己的采样率来算（卷积节点不会替我们换算），所以只有它俩没法提前准备
     const buffer = (c: Clip) => { const b = ctx.createBuffer(c.ch.length, c.ch[0].length, c.sr); c.ch.forEach((d, i) => b.getChannelData(i).set(d)); return b; };
@@ -271,6 +291,7 @@ export class GameAudio {
     this.bus.world.connect(gain(0.9, send)); this.bus.near.connect(gain(0.32, send));
     this.sendOut = gain(1, outdoor); this.sendIn = gain(0, shed);
     send.connect(this.sendOut); send.connect(this.sendIn);
+    this.bus.music.connect(gain(0.2, shed));                  // 音乐也沾一点车间那条长混响：合成器的声音太"干"，有点尾巴才像在空间里
 
     // ---- 把提前算好的采样交给浏览器（包成 AudioBuffer）
     const clips = this.prepare();
@@ -281,15 +302,19 @@ export class GameAudio {
     this.rain = this.startLoop('rain', 'amb'); this.rainIn = this.startLoop('rainIn', 'amb');
     this.wind = this.startLoop('wind', 'amb'); this.sea = this.startLoop('sea', 'amb', true);
     this.hums = this.relays.map(() => this.startLoop('hum', 'world', true));
+    // 音乐的五层必须从同一个时刻开始放，之后才永远对得上拍子
+    const t0 = ctx.currentTime + 0.08;
+    this.layers = MUSIC.map((name) => this.startLoop(name, 'music', false, t0));
   }
 
-  private startLoop(name: SoundName, bus: Bus, panned = false): Loop {
+  private startLoop(name: SoundName, bus: Bus, panned = false, at?: number): Loop {
     const ctx = this.ctx!, src = ctx.createBufferSource(), gain = ctx.createGain(), pan = panned && ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     src.buffer = this.buffers[name][0]; src.loop = true;
     gain.gain.value = 0;
     src.connect(gain);
     if (pan) { gain.connect(pan); pan.connect(this.bus[bus]); } else gain.connect(this.bus[bus]);
-    src.start(0, Math.random() * src.buffer.duration);       // 从循环里随机一处开始放：三只中继柜的嗡嗡声才不会完全同步
+    // 不指定时刻的，从循环里随机一处开始放：三只中继柜的嗡嗡声才不会完全同步
+    if (at === undefined) src.start(0, Math.random() * src.buffer.duration); else src.start(at);
     return { src, gain, pan, level: 0 };
   }
   /** 让一条循环的音量朝 target 靠一步（rate 越大靠得越快）。变化太小就不去动节点。 */
@@ -310,14 +335,16 @@ export class GameAudio {
   }
   /** 场上的中继柜（开局前告诉一次）。每只柜子一条嗡嗡声，音量每帧按距离算；cut 变成 true 就停。 */
   setRelays(list: readonly HumSource[]) { this.relays = list; }
+  /** 游戏觉得现在有多紧张（0…1）。音乐按它决定放哪几层。 */
+  setIntensity(v: number) { this.wanted = v; }
   /**
    * 游戏进入了哪个阶段。
-   *   暂停：场景里的声音在十分之一秒内全部关掉（包括已经响到一半的）；
+   *   暂停：场景里的声音在十分之一秒内全部关掉（包括已经响到一半的），音乐压到 45% 继续放；
    *   阵亡：耳朵一下子"闷"掉（见 muffle），环境声压到七成；
-   *   新开一局（不是从暂停回来）：闷耳清零。
+   *   新开一局（不是从暂停回来）：闷耳和音乐的热度清零。
    */
   setState(s: AudioState) {
-    if (s === 'playing' && this.state !== 'paused') this.muffle = 0;
+    if (s === 'playing' && this.state !== 'paused') { this.muffle = 0; this.heat = 0; }
     if (s === 'dead') this.muffle = 1;
     this.state = s;
   }
@@ -341,6 +368,7 @@ export class GameAudio {
 
     this.updateAmbience(dt, P);
     this.updateHums(dt);
+    this.updateMusic(dt);
 
     // ---- 枪声的尾音：停火 0.1 秒后补一声（见 shot）
     this.sinceShot += dt; this.sinceTail += dt;
@@ -420,6 +448,27 @@ export class GameAudio {
     }
   }
 
+  /**
+   * 音乐。先定"紧张程度"（0…1），再按它查五层各放多响：
+   *   垫底的长音：一直在，越紧张越响（0.6 → 0.9）；
+   *   脉冲：紧张程度 0.05~0.5 之间渐入；鼓：0.4~0.8；铜管：0.62~1；
+   *   钟声的旋律：战斗中不放，只在主菜单和结算时放。
+   * 紧张程度 = 游戏给的（setIntensity）和自己数的"热度"里大的那个；热度没人添柴就慢慢落（附近还有敌人时落得慢得多）。
+   * 最后每层的音量都是"朝目标靠"，半秒左右到位，所以层与层之间是渐入渐出，不会突然冒出来。
+   */
+  private updateMusic(dt: number) {
+    const s = this.state, k = (rate: number) => 1 - Math.exp(-rate * dt), inGame = s === 'playing' || s === 'paused';
+    this.heat = Math.max(0, this.heat - dt * (this.voices.size ? 0.045 : 0.14));
+    this.intensity += ((inGame ? Math.max(this.wanted, 0.15, this.heat) : 0) - this.intensity) * k(2);
+    this.duck += (1 - this.duck) * k(3.5);
+    const duck = this.duck * (s === 'paused' ? 0.45 : 1);
+    if (Math.abs(this.duckGain.gain.value - duck) > 0.0015) this.duckGain.gain.value = duck;
+    const t = this.intensity;
+    const mix = s === 'menu' ? [0.85, 0, 0, 0, 0.9] : s === 'dead' ? [0.75, 0, 0, 0, 0] : s === 'won' ? [0.6, 0, 0, 0, 0.7]
+      : [0.6 + 0.3 * t, smooth(0.05, 0.5, t) * 0.85, smooth(0.4, 0.8, t) * 0.95, smooth(0.62, 1, t) * 0.8, 0];
+    this.layers.forEach((l, i) => this.fade(l, mix[i], 2, dt));
+  }
+
   // ------------------------------------------------------------------ 播放
 
   private route(pan: number, to: Bus) {
@@ -484,11 +533,14 @@ export class GameAudio {
    *   · 连发的第一枪立刻带一声尾音；
    *   · 之后扣着扳机不放的话，每隔 0.28 秒以上才再补一声（每一发都带尾音会糊成一片）；
    *   · 停火 0.1 秒后再补最后一声（在 update 里）—— 一梭子打完，回声才真正"散开"。
+   * 同时让音乐让位（压到 55%），并给音乐的热度添一点柴。
    */
   shot() {
     this.play('shot', { variant: this.shotN++ & 3, jitter: 0.012 });
     if (this.sinceTail > 0.28) this.tail(1); else this.tailDue = true;
     this.sinceShot = 0;
+    this.duck = Math.min(this.duck, 0.55);
+    if (this.heat > 0.3) this.heat = Math.min(1, this.heat + 0.015);
   }
   /**
    * 枪声的尾音：屋外的版本是箱垛之间弹回来的几下回声，屋里的版本是铁皮棚子的轰鸣。
@@ -547,6 +599,7 @@ export class GameAudio {
     this.play('hurt', { gain: clamp(0.5 + damage / 40, 0.5, 1), jitter: 0.08 });
     if (damage >= 6 && this.spaced('ring', 1.8)) this.play('earRing', { gain: clamp(damage / 28, 0.3, 1), jitter: 0.02 });
     this.muffle = Math.max(this.muffle, clamp(damage / 40, 0.2, 0.7));
+    this.heat = Math.min(1, Math.max(this.heat, 0.6) + 0.15);
   }
 
   // ------------------------------------------------------------------ 弹着、爆炸
@@ -576,33 +629,37 @@ export class GameAudio {
   whiz(pan: number) { if (this.spaced('whiz', 0.09)) this.play('whiz', { gain: 0.8, pan, jitter: 0.1 }); }
   /**
    * 爆炸。size 是规模（1 = 一架无人机坠地）：越大越响、音调越低。
-   * 离得近（15 米以内）会把耳朵震"闷"（5 米内闷到 0.8）。
+   * 离得近（15 米以内）会把耳朵震"闷"（5 米内闷到 0.8），音乐也被压到四成给它让路。
    */
   explode(vol: number, pan: number, size = 1) {
     const k = clamp(size, 0.3, 3);
     this.world('explosion', vol, pan, { gain: clamp(0.6 + 0.25 * k, 0.5, 1.1), rate: clamp(1.12 - 0.1 * k, 0.8, 1.15), jitter: 0.04 });
     this.muffle = Math.max(this.muffle, clamp(1 - (distanceOf(vol) - 5) / 10, 0, 0.8));
+    this.heat = Math.max(this.heat, 0.6);
+    this.duck = Math.min(this.duck, 0.4);
   }
 
   // ------------------------------------------------------------------ 敌人
   // 下面这些都带 vol / pan：敌人离得越远越轻，在左边就偏左声道（由 Enemies.spatial 算出来，再经过上面的 world()）。
 
-  /** 无人机开火。 */
-  enemyShot(vol: number, pan: number) { this.world('gullFire', vol, pan, { jitter: 0.04 }); }
+  /** 无人机开火。敌人一开火，音乐的热度至少到 0.6。 */
+  enemyShot(vol: number, pan: number) { this.world('gullFire', vol, pan, { jitter: 0.04 }); this.heat = Math.min(1, Math.max(this.heat, 0.6) + 0.05); }
   /** 机器狗和守卫的炮。 */
-  houndShot(vol: number, pan: number) { this.world('houndFire', vol, pan, { jitter: 0.04 }); }
+  houndShot(vol: number, pan: number) { this.world('houndFire', vol, pan, { jitter: 0.04 }); this.heat = Math.min(1, Math.max(this.heat, 0.6) + 0.05); }
   /**
    * 开火预警。kind：'gull' 无人机（尖细的上滑音）、'hound' 机器狗 / 守卫（低沉的"呜——"）、'lunge' 机器狗扑击前（同一段放快一倍：更短更尖）。
    * dur 是预警时长：采样里蓄力的那一段长 0.55 秒，按 0.55 / dur 变速播放，声音就正好在开火那一刻结束，玩家听熟了能掐着点躲。
    */
   telegraph(kind: 'gull' | 'hound' | 'lunge', dur: number, vol: number, pan: number) {
     this.world('telegraph', vol, pan, { variant: kind === 'gull' ? 0 : 1, rate: 0.55 / clamp(dur, 0.15, 1.5), gain: kind === 'lunge' ? 0.7 : 1, jitter: 0 });
+    this.heat = Math.max(this.heat, 0.6);
   }
   /**
    * 敌人发现玩家的那一刻：无人机是两声短促的"嘀嘀"，地面单位再垫一声上滑的低音。好几个敌人同时发现时只响一声。
    * soft = 只是听到动静过来看看（还没真正看见人）：轻一些。
    */
   alertChirp(air: boolean, vol: number, pan: number, soft = false) {
+    this.heat = Math.max(this.heat, 0.6);
     if (this.spaced('alert', 0.12)) this.world('alert', vol, pan, { variant: air ? 0 : 1, gain: soft ? 0.55 : 0.9 });
   }
   /** 机器狗落脚。跑得越快越响；太远的（65 米开外）不出声，省得满场都是。 */

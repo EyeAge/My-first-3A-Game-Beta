@@ -139,7 +139,7 @@ async function boot() {
     state = s; stateT = 0;
     input.enabled = s === 'playing';
     weapon.view.visible = s === 'playing' || s === 'paused';
-    audio.setState(s);                   // 环境声多响、暂停时关掉场景里的声音，都跟着游戏阶段走
+    audio.setState(s);                   // 环境声多响、音乐放哪几层、暂停时关掉场景里的声音，都跟着游戏阶段走
     if (s !== 'playing') { input.fire = false; input.ads = false; }
   };
   const startMission = (isRetry: boolean) => {
@@ -317,6 +317,8 @@ async function boot() {
     // 还要知道人在哪、面朝哪边：海浪和中继柜的嗡嗡声按距离变轻、按方位偏左偏右
     camera.getWorldDirection(fwd);
     audio.setListener(camera.position.x, camera.position.z, fwd.x, fwd.z);
+    // 音乐的紧张程度：三处中继全断（追兵倾巢而出）是 1，有敌人正在和玩家交战是 0.6，否则 0.15；枪声和挨打还会让它自己再往上走（见 audio.ts）
+    audio.setIntensity(mission.cut >= 3 ? 1 : enemies.engaged ? 0.6 : 0.15);
     audio.update(dt);
 
     // 阵亡后界面出来之前的那一秒半里 HUD 还在：继续刷新它，血条才会落到 0，而不是停在挨最后一下之前的数（登船后等结算的那几秒同理）
