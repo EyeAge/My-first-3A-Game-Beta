@@ -408,6 +408,29 @@ function buildWalls(c: Ctx) {
   cladding(c, 'z', X1, 1, Z1 - 0.3 - BITE, Z1, bandLo, bandHi, { open: '-' });
   gable(c, X1, 1, true);
 
+  // ---- 东墙屋里一侧的墙根：抹一道 15 厘米的水泥斜角（八字角）。
+  // 这是真厂房里常见的做法（墙根不积水、不藏灰），这里还有第二个用处：挡住一条漏进来的阳光。
+  // 影子是查"阴影图"得到的，查的时候要在周围多取几个点求平均，边缘才是软的。太阳只有 13° 高，
+  // 贴着地面取的那几个点，有的其实已经取到 25 厘米厚的墙的另一边去了 —— 那边是被太阳照着的。
+  // 于是屋里贴着东墙根的十来厘米地面会被算成"有一点亮"；地坪又很光滑，迎着太阳的方向看过去，就是墙根一条刺眼的亮线。
+  // 斜角的面朝西、朝上，背对着太阳：不管影子算得准不准，背光的面本来就不吃直射光，亮线就没有了。
+  // （东墙正对着太阳，所以只有它需要；南墙是斜着被照的，光线要穿过的墙体厚得多，取不到另一边。）
+  {
+    const R = 0.15, wallX = X1 - WALL_T;
+    const cove = (za: number, zb: number) => {
+      // 截面是一个直角三角形：a 在墙根（略微埋进墙和地里），b 在地上离墙 15 厘米，c 在墙上 15 厘米高
+      const ax = wallX + 0.01, ay = FLOOR - 0.01, bx = wallX - R, cy = FLOOR + R;
+      const pos = [bx, ay, za, bx, ay, zb, ax, cy, zb, bx, ay, za, ax, cy, zb, ax, cy, za,       // 斜面
+        bx, ay, za, ax, cy, za, ax, ay, za, bx, ay, zb, ax, ay, zb, ax, cy, zb];                  // 两头的三角形堵头
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.computeVertexNormals();   // 没有共用的顶点，所以每个面各算各的法线，棱是硬的
+      inn.add('concrete_painted', g, { tint: 0.92 });
+    };
+    cove(Z0 + WALL_T, EAST_DOOR.z0 - 0.16);   // 门洞北边（让开门框和它的防撞护角）
+    cove(EAST_DOOR.z1 + 0.16, Z1 - WALL_T);   // 门洞南边
+  }
+
   // ---- 破口：板掉了以后露出来的两根竖龙骨，一块还挂在墙上的板，一块掉在地上的板
   for (const z of [BREACH.z0, BREACH.z1]) slab(inn, 'steel_galv', X1 - 0.16, BREACH.y0, z - 0.03, X1 - 0.09, bandLo, z + 0.03);
   const place = (pos: V3, rot: V3, pre?: THREE.Matrix4) => {
