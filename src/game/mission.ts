@@ -42,7 +42,6 @@ const DIRECTOR = {
   regroupEvery: 4, regroupBeyond: 50,
   // 刷出一只增援时，把多大范围内的敌人都叫过来。参考是 60 米（它的地图只有 80×60，等于全图）；我们的地图大约是它的两倍半见方
   spawnAlertRadius: 150, pursuitAlertRadius: 220,
-  noiseEvery: 0.3,      // 枪声最多每 0.3 秒"通报"一次（传多远由敌人那边的 SENSE.hearRadius 定，45 米）
 };
 /**
  * 车间一带手摆的点位。前三组的坐标照参考：参考里车间在它自己的坐标系里（屋子占 x −16…12、z −28…−11），
@@ -94,7 +93,6 @@ export class Mission {
   private announce = false;                      // 这一波的"发现敌情"提示还没播
   private pursuitT = 0; private pursuitLeft = 0;
   private spotted = false;                       // "你已被发现"的无线电只说一次
-  private heardShots = 0; private noiseT = 0;
   private regroupT = 0;                          // 下一次"满员时召集"最早在什么时候
 
   constructor(private port: Port, private enemies: Enemies, private ui: UI, private audio: GameAudio, private weapon: Weapon, private player: Player) {
@@ -133,7 +131,7 @@ export class Mission {
     this.time = 0; this.cut = 0; this.won = false; this.hold = 0; this.holdRelay = null; this.cutting = false; this.prompt = null;
     this.stats = { shots: 0, hits: 0, kills: 0 };
     this.events = []; this.lowHpT = 0; this.evacHintT = 0;
-    this.queue = []; this.announce = false; this.pursuitT = 0; this.pursuitLeft = 0; this.spotted = false; this.heardShots = 0; this.noiseT = 0; this.regroupT = 0;
+    this.queue = []; this.announce = false; this.pursuitT = 0; this.pursuitLeft = 0; this.spotted = false; this.regroupT = 0;
     this.port.relays.forEach((r) => r.reset());
     this.at(1.6, () => this.radio('激战队员，这里是指挥中心。港区主控已封锁泊位。切断堆场、仓库、码头的三处中继。'));
     // 开局的三只巡逻兵：三处中继附近各放一只（哪只守哪处是随机的）。它们不知道玩家在哪，可以摸过去打个措手不及
@@ -206,13 +204,6 @@ export class Mission {
           enemies.alert(player.pos, DIRECTOR.pursuitAlertRadius);
         }
       }
-    }
-
-    // 枪声：开过枪（射击计数变了）就让听得见的敌人过来调查
-    this.noiseT -= dt;
-    if (this.stats.shots !== this.heardShots && this.noiseT <= 0) {
-      this.heardShots = this.stats.shots; this.noiseT = DIRECTOR.noiseEvery;
-      enemies.alert(player.pos);
     }
   }
 

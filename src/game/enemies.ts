@@ -315,7 +315,6 @@ export class Enemies {
   private wantAirT = -99; private wantGroundT = -99;   // 空中 / 地面单位最近一次"想开火但没拿到令牌"的时刻
   private playerSpeed = 0;                             // 玩家水平速度的平滑值
   private player: Player | null = null;
-  private lastRayDir = new THREE.Vector3(); private lastHitPoint = new THREE.Vector3(); private hasLastRay = false;
   private recentSpawns: { x: number; z: number; t: number }[] = [];
   private site: Site = { interior: null, doors: [], spawnGround: [], spawnAir: [], cover: [] };
 
@@ -536,20 +535,18 @@ export class Enemies {
       const t = isWeak ? weak : body;
       if (t < maxT && (!best || t < best.t)) best = { enemy: e, t, weak: isWeak };
     }
-    // 记住这条射线：紧接着的 damage() 要用它的方向来决定敌人往哪边晃、往哪边飞
-    this.lastRayDir.copy(d); this.hasLastRay = true;
-    if (best) this.lastHitPoint.copy(o).addScaledVector(d, best.t);
     return best;
   }
 
   /**
    * 让敌人受伤。返回 true 表示这一下把它击毁了。
-   * dir 是子弹（或爆炸冲击）飞来的方向；不传的话用最近一次 raycast() 的射线方向 —— 开枪的代码总是先 raycast 再 damage。
+   * dir 是子弹（或爆炸冲击）飞来的方向：敌人往哪边晃、被击毁后往哪边飞都看它；不传就只扣血、不推。
    * 没有"硬直"：敌人挨打不会停下手里的事，只是身体被推一下、晃一下。
+   * （崩飞的漆皮和火星不在这里放：那是弹着特效的事，见 effects.impact 的 enemy 一支。）
    */
   damage(e: Enemy, amount: number, weak: boolean, dir?: THREE.Vector3) {
     if (!e.alive) return false;
-    const d = dir ?? (this.hasLastRay ? this.lastRayDir : null);
+    const d = dir ?? null;
     e.hp -= amount; e.flash = 1;
     const sin = Math.sin(e.yaw), cos = Math.cos(e.yaw);
     const along = d ? d.x * sin + d.z * cos : 0, across = d ? d.x * cos - d.z * sin : 0;   // 冲击方向在敌人"前后""左右"上的分量
@@ -566,8 +563,6 @@ export class Enemies {
       e.hitK = Math.min(1, e.hitK + (weak ? 1 : 0.6));
       e.hitSide = across > 0 ? 1 : across < 0 ? -1 : rnd() < 0.5 ? -1 : 1;
     }
-    // 每一发命中都崩掉一两块漆皮零件
-    if (!dir && this.hasLastRay) this.world.effects.debris(this.lastHitPoint, 0.3, weak ? 3 : 2);
     this.provoke(e);
     if (e.hp <= 0) { this.kill(e, weak, d); return true; }
     return false;

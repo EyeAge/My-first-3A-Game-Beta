@@ -246,11 +246,15 @@ export class GameAudio {
     this.sinceTail = 0; this.tailDue = false;
   }
   empty() { this.tone({ freq: 1400, dur: 0.03, type: 'square', gain: 0.08, to: 'near' }); }
-  reload() {
-    this.burst({ dur: 0.05, freq: 2400, type: 'bandpass', q: 3, gain: 0.25, to: 'near' });
-    this.burst({ dur: 0.06, freq: 1500, type: 'bandpass', q: 3, gain: 0.3, delay: 0.75, to: 'near' });
-    this.burst({ dur: 0.05, freq: 3200, type: 'bandpass', q: 4, gain: 0.3, delay: 1.45, to: 'near' });
-    this.tone({ freq: 240, freqEnd: 120, dur: 0.06, type: 'square', gain: 0.12, delay: 1.47, to: 'near' });
+  /**
+   * 换弹的三声，各自在动作做到那一步的时候由武器那边叫（weapon.ts 的时间表）：
+   * out 卸下弹匣的"咔"，in 新弹匣插到位的"咔哒"（更沉一点），bolt 空仓换弹最后放枪机的那一下金属撞击。
+   * 以前是按下换弹键时一口气把三声排好，动作的时间一改声音就对不上了。
+   */
+  reload(step: 'out' | 'in' | 'bolt') {
+    if (step === 'out') this.burst({ dur: 0.05, freq: 2400, type: 'bandpass', q: 3, gain: 0.25, to: 'near' });
+    else if (step === 'in') { this.burst({ dur: 0.06, freq: 1500, type: 'bandpass', q: 3, gain: 0.3, to: 'near' }); this.tone({ freq: 180, freqEnd: 90, dur: 0.05, type: 'square', gain: 0.08, to: 'near' }); }
+    else { this.burst({ dur: 0.05, freq: 3200, type: 'bandpass', q: 4, gain: 0.3, to: 'near' }); this.tone({ freq: 240, freqEnd: 120, dur: 0.06, type: 'square', gain: 0.12, delay: 0.02, to: 'near' }); }
   }
   melee() { this.burst({ dur: 0.14, freq: 600, freqEnd: 2600, type: 'bandpass', q: 1.5, gain: 0.25, to: 'near' }); }
   hit() { this.tone({ freq: 1900, dur: 0.045, type: 'square', gain: 0.07, to: 'dry' }); }
