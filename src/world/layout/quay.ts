@@ -1,6 +1,7 @@
 import { barrel, ibcTote, sandbags, tarpCargo, tireStack, trafficCone } from '../props/cargo';
 import { distributionBox, rebarBundle, rebarCage, scrapBin, steelPlateStack, wheelChock } from '../props/equipment';
 import { bollardMooring, jerseyBarrier, reeferUnit } from '../props/site';
+import { MOORING, RAILS } from './plan';
 import { barrelPair, barrels, barrierRow, bollards, cable, cones, crates, frame, generatorSet, mast, type Stage } from './stage';
 
 // 码头前沿：堆场东边线（x ≈ 27）到岸壁（x = 62）之间的作业带。
@@ -12,7 +13,7 @@ import { barrelPair, barrels, barrierRow, bollards, cable, cones, crates, frame,
 //   · 岸壁边一溜系缆桩，每 12 米一只。
 
 const H = Math.PI / 2;
-const RAIL_LAND = 34, RAIL_SEA = 58;   // 两条岸桥轨道（门腿就骑在轨道上）
+const [RAIL_LAND, RAIL_SEA] = RAILS;   // 两条岸桥轨道（门腿就骑在轨道上）
 const EDGE_X = 26.7;                   // 堆场边线上那排隔离墩的位置：箱子的东立面在 25.9，留半米不到，人钻不进去
 const MAST_X = 28.4;                   // 堆场边线上的高杆灯
 
@@ -21,7 +22,7 @@ export function layQuay(s: Stage, quayX: number, craneZs: readonly number[]) {
   s.reseed(303);
 
   // ---------------------------------------------------------------- 岸壁边的系缆桩
-  for (let z = -96, i = 0; z <= 96; z += 12, i++) s.place(bollardMooring({ seed: i }), quayX - 0.95, z, s.jit(0.08));
+  for (let z = MOORING.z0, i = 0; z <= MOORING.z1; z += MOORING.pitch, i++) s.place(bollardMooring({ seed: i }), quayX - MOORING.inset, z, s.jit(0.08));
 
   // ---------------------------------------------------------------- 岸桥门腿的防撞柱
   // 每条腿脚下是一台 5.4 米长的行走台车（沿轨道方向）。车是顺着码头南北向开的，会撞上的是台车的两头。

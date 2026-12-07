@@ -8,7 +8,7 @@ import { groundDetailTextures, groundPaintTexture, stencilText } from './texture
 
 // 港区的地面：一整块湿漉漉的路面。
 //
-// 几何上它只是一个大平面（两个三角形）。板缝、裂缝、修补块、油渍、标线、钢轨、积水、雨点涟漪、倒影，
+// 几何上它只是一个大平面（两个三角形）。板缝、裂缝、修补块、油渍、标线、轨道槽、积水、雨点涟漪、倒影，
 // 全部是在一个片元着色器里画出来的。把这些都画在同一个着色器里（而不是贴一层层贴花）有个大好处：
 // 它们互相知道对方 —— 漆会被水淹、水下还看得见漆，板缝里先存水，油渍会反光，补丁会把标线切断。
 //
@@ -37,7 +37,6 @@ const LOOK = {
   paintYellow: [0.52, 0.34, 0.035],
   paintWhite: [0.47, 0.47, 0.44],
   railBed: [0.05, 0.04, 0.035],         // 轨道槽里的锈和泥
-  railHead: [0.5, 0.5, 0.52],           // 被车轮磨亮的轨头（按金属算）
   waterTint: [0.004, 0.006, 0.0065],    // 深水里那一点点浑浊的青色
   dampDarken: 0.54,                     // 路面受潮后反照率乘多少（水填进石子缝，光出不来，所以湿的地方更黑）
   soakDarken: 0.5,                      // 贴着水边、吸饱了水的那一圈再乘多少
@@ -95,7 +94,7 @@ uniform vec4 uMaskRect, uPaintRoad, uPaintQuay;
 uniform vec2 uMaskRes, uPaintRes, uPaintZ, uReflScale;
 uniform mat4 uReflM;
 // 主体算出来的结果，后面几个阶段（粗糙度、法线、倒影）还要用，所以放成全局变量
-float gRough; float gMetal; vec2 gSlope; float gPuddle; float gFilm; float gSoak; float gCrest;
+float gRough; vec2 gSlope; float gPuddle; float gFilm; float gSoak; float gCrest;
 
 // 不带 sin 的哈希：sin 版本在不同显卡上精度不一样，世界坐标大了以后会出条纹
 vec3 gHash3(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -335,10 +334,9 @@ const SHADER_BODY = /* glsl */ `
   tar = max(tar, gBand(mendSd, 0.018, apx) * hasMend * (1.0 - smoothstep(0.35, 0.8, mendAge)));
   crack *= 1.0 - mend; seal *= 1.0 - mend; seep *= 1.0 - mend;    // 重铺的时候裂缝一起挖掉了
 
-  // ---- 岸桥轨道：嵌在地面里的钢轨。槽宽 ±19 厘米，中间是 ±3.7 厘米、被车轮磨亮的轨头 ----
+  // ---- 岸桥轨道的槽：宽 ±19 厘米，里面是锈和泥。钢轨本身是立在槽里的模型（quayworks.ts），这里只画槽 ----
   float inYard = step(abs(xz.y), 98.6);
   float railBed = (gBand(xz.x - 34.0, 0.19, px.x) + gBand(xz.x - 58.0, 0.19, px.x)) * inYard;
-  float railHead = (gBand(xz.x - 34.0, 0.037, px.x) + gBand(xz.x - 58.0, 0.037, px.x)) * inYard;
 
   // ---- 底色 ----
   vec3 alb = mix(${vec3(LOOK.asphalt)}, ${vec3(LOOK.concrete)}, conc);
@@ -396,7 +394,7 @@ const SHADER_BODY = /* glsl */ `
     + (d1.g - 0.5) * 0.03 + (grain - 0.5) * 0.012          // 斑块、石子：水边一颗颗石子露头
     + groove * 0.04 + crack * 0.02 - paint * 0.01          // 板缝和裂缝里先存水；漆面略高，后淹
     + mend * (mendRand.x - 0.4) * 0.09                     // 补丁有的沉下去（存水），有的鼓起来
-    + (railBed - railHead * 2.0) * 0.07;                   // 轨道槽里存水，轨头露在水面上
+    + railBed * 0.07;                                      // 轨道槽里存水（钢轨的模型比地面高三厘米多，露在水面上）
   float puddle = smoothstep(0.0, 0.035, depth) * uWet;     // 镜面的权重
   float deep = smoothstep(0.0, 0.22, depth);               // 水有多深：0 = 水边（看得见湿路面），1 = 一掌深
   float bandW = 0.05 + 0.15 * sn1 * sn1 + 0.05 * d1.g;     // 浸透带的宽度，沿岸线宽窄不一
@@ -410,7 +408,6 @@ const SHADER_BODY = /* glsl */ `
   alb *= mix(1.0, ${float(LOOK.soakDarken)}, soak);
   // 积水本身：浅处还看得见水下的路面和标线，越深越浑、越暗，并带一点点青色
   alb = mix(alb, alb * mix(0.85, 0.4, deep) + ${vec3(LOOK.waterTint)} * deep, puddle);
-  alb = mix(alb, ${vec3(LOOK.railHead)}, railHead);
   diffuseColor.rgb *= max(alb, vec3(0.0));
 
   // ---- 粗糙度：干 0.74 → 潮 0.42 → 浸透 0.2 → 水膜 0.13 → 水 0.055，每一段都是平滑过渡 ----
@@ -420,7 +417,6 @@ const SHADER_BODY = /* glsl */ `
   rough = mix(rough, 0.13, film * 0.8);
   rough += smoothstep(10.0, 80.0, dist) * 0.04;            // 远处略糙一点，压住闪烁
   rough = mix(clamp(rough, 0.1, 1.0), 0.055, puddle);
-  rough = mix(rough, 0.3, railHead);
 
   // ---- 法线（用世界坐标的坡度表示）：水外是石子和鼓包，水里抹平、换成涟漪和微波 ----
   // 石子的坡度只在“分得清石子”的距离内用：一个像素比石子还大以后（约 3 米外开始，10 米外完全），
@@ -463,7 +459,7 @@ const SHADER_BODY = /* glsl */ `
   }
   float rough2 = rough * rough;
   rough = sqrt(sqrt(rough2 * rough2 + sparkle));           // 四次方里加，再开回来；两个量都不小于 0
-  gRough = rough; gMetal = railHead; gSlope = slope; gPuddle = puddle; gFilm = film; gSoak = soak; gCrest = crest;
+  gRough = rough; gSlope = slope; gPuddle = puddle; gFilm = film; gSoak = soak; gCrest = crest;
 }
 `;
 
@@ -631,11 +627,10 @@ export function buildGround(quayX: number, obstacles: Footprint[] = []) {
       .replace('#include <common>', '#include <common>\n' + SHADER_HEAD)
       .replace('#include <map_fragment>', SHADER_BODY)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
       // 法线直接由世界坐标的坡度拼出来：地面是水平的，“朝上”再往坡度的反方向歪一点就是了，用不着切线空间
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * normalize(vec3(-gSlope.x, 1.0, -gSlope.y)));')
       // 水面比沥青更“反光”：正对着看时的反射率从默认的 4% 提上去
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = mix(material.specularColor, vec3(${float(LOOK.waterF0)}), max(gPuddle, gSoak * 0.5) * (1.0 - gMetal));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = mix(material.specularColor, vec3(${float(LOOK.waterF0)}), max(gPuddle, gSoak * 0.5));`)
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + SHADER_REFLECT)
       .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
         // 高光的软封顶：cap / (cap + 亮度) 在亮度远小于 cap 时约等于 1（不动），亮度很大时把结果压到接近 cap。
@@ -647,7 +642,7 @@ export function buildGround(quayX: number, obstacles: Footprint[] = []) {
         // 加早了会被倒影整个盖掉，那样涟漪只有在灯的倒影里才看得出来，暗处的水塘就像没在下雨
         reflectedLight.indirectSpecular += gCrest * (irradiance + iblIrradiance) * ${float(LOOK.crestSkyGain)};`);
   };
-  groundMat.customProgramCacheKey = () => 'wet-ground-7';
+  groundMat.customProgramCacheKey = () => 'wet-ground-8';
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(462, 600), groundMat);
   ground.rotation.x = -Math.PI / 2;

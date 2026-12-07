@@ -17,6 +17,7 @@ import { placeOnce, PropField } from './propfield';
 import { CARGO } from './props/cargo';
 import { EQUIPMENT, wheelChock } from './props/equipment';
 import type { RainShelter } from './rain';
+import { buildQuayWorks } from './quayworks';
 import { buildRelay, type Relay, type RelaySpec } from './relay';
 import { buildWorkshop, placeWorkshop, WORKSHOP } from './workshop';
 import { buildWorkshopFit, placeWorkshopFit, WORKSHOP_PROPS } from './workshopfit';
@@ -284,7 +285,8 @@ export function buildPort(progress: (msg: string) => void): Port {
     box(x, 5.1, southZ, PIER + 0.24, 0.2, 1.74, 0x3c3f41);
   }
   plane(signTexture(['激战港区 · 南门', '出场车辆请停车交验'], { bg: '#1d3a5c', fg: '#f3ece0' }), 3.2, 1.6, GATE.x0 - PIER - 2.6, 2.9, BOUNDS.maxZ - 0.03, Math.PI);
-  box(QUAY_X + 0.4, -1.6, 0, 0.8, 3.2, 600, 0x3c3f40); // 岸壁
+  // 岸壁、压顶、护轮坎和两条岸桥轨道（quayworks.ts）。它带着碰撞盒：压顶踩得上去，走过它的外沿才掉进海里
+  group.add(placeOnce(buildQuayWorks(QUAY_X), 0, 0, 0, colliders));
 
   // ---------------------------------------------------------------- 撤离艇
   const evacPos = new THREE.Vector3(66, 0, 90);

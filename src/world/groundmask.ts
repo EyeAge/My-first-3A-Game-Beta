@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
-import { BLOCK_X, BLOCK_Z, CHECKPOINT_Z, GATE, GATE_HALL, YARD } from './layout/plan';
+import { BLOCK_X, BLOCK_Z, CHECKPOINT_Z, GATE, GATE_HALL, RAILS, YARD } from './layout/plan';
 
 // 地面掩码：决定“哪里有积水”的那张图。
 //
@@ -76,7 +76,6 @@ const LANE_X = [-21.85, -14.15];                      // 两条车道的中线
 const BLOCK_HALF_X = 3.86, BLOCK_HALF_Z = 12.34;      // 一个集装箱堆位的占地（中线在 plan.ts 的 BLOCK_X / BLOCK_Z）
 const AISLE_X = [-51, -37, 1, 15];                    // 堆位之间南北向的通道（宽约 6.3 米）
 const CROSS_Z = [-47.55, -15.85, 15.85, 47.55];       // 堆位之间东西向的横向通道（宽约 7 米），和主干道相交成四个路口
-const RAIL_X = [34, 58];                              // 岸桥的两条轨道
 const QUAY_LANE_X = [41, 51];                         // 码头前沿两条轨道之间，车沿着走的两条线
 // 西侧的三块地：能走进去的维修车间（屋里有自己的地坪）、它北边进不去的三号库房、南边露天的水泥场院。
 // 车间东山墙上的大门在 x = −76、z −2.5…2.5，正对堆场；南墙的卷帘门在 z = 8.5、x −94…−89，开向场院。
@@ -254,7 +253,7 @@ function scatterBasins(quayX: number, obstacles: Footprint[]): Basin[] {
   }
   // 码头前沿：轨道之间的作业带，大而缓；靠近轨道的顺着轨道拉长
   for (let z = -94 + rng() * 6; z < 96; z += range(7, 12)) {
-    const x = range(29, quayX - 3), nearRail = RAIL_X.some((r) => Math.abs(x - r) < 2.5), long = range(1.8, 4.2);
+    const x = range(29, quayX - 3), nearRail = RAILS.some((r) => Math.abs(x - r) < 2.5), long = range(1.8, 4.2);
     if (nearRail || rng() < 0.4) out.push([x, z, long * range(0.3, 0.5), long, depth()]);
     else out.push([x, z, long, long * range(0.45, 0.8), depth()]);
   }
@@ -342,8 +341,8 @@ function ruts(): Rut[] {
   // 码头前沿的两条行车线
   QUAY_LANE_X.forEach((lx, i) => list.push({ axis: 'z', at: [lx - 1.1, lx + 1.1], from: -96, to: 96, halfWidth: 0.5, wander: 0.4, depth: 0.16, presence: 0.55, patch: 10, seed: 83 + i * 11 }));
   // 轨道内侧：轨道梁和旁边的面层沉降不一样，贴着轨道有一道浅沟
-  list.push({ axis: 'z', at: [RAIL_X[0] + 0.62], from: -97, to: 97, halfWidth: 0.34, wander: 0.05, depth: 0.14, presence: 0.5, patch: 6, seed: 101 });
-  list.push({ axis: 'z', at: [RAIL_X[1] - 0.62], from: -97, to: 97, halfWidth: 0.34, wander: 0.05, depth: 0.14, presence: 0.5, patch: 6, seed: 107 });
+  list.push({ axis: 'z', at: [RAILS[0] + 0.62], from: -97, to: 97, halfWidth: 0.34, wander: 0.05, depth: 0.14, presence: 0.5, patch: 6, seed: 101 });
+  list.push({ axis: 'z', at: [RAILS[1] - 0.62], from: -97, to: 97, halfWidth: 0.34, wander: 0.05, depth: 0.14, presence: 0.5, patch: 6, seed: 107 });
   // 车间南檐的滴水线：天沟接不住的水从檐口成排滴下来，在地上砸出一串小坑。
   // 位置对着雨里那排屋檐水滴（port.ts 的 shelter.eave，落在南墙外 0.28 米）；卷帘门前是水泥坡板，跳过。北檐滴进夹道，那里另有手摆的洼地
   list.push({ axis: 'x', at: [WORKSHOP.maxZ + 0.32], from: WORKSHOP.minX, to: WORKSHOP.maxX, halfWidth: 0.26, wander: 0.05, depth: 0.16, presence: 0.55, patch: 1.6, seed: 113, skip: [[-94.5, -88.5]] });

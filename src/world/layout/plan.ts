@@ -34,6 +34,10 @@ export const YARD_GATE = { z0: 14.65, z1: 21.45 };
 
 /** 码头有多长：岸线从 z = −100 到 +100（南北两道围墙之间）。 */
 export const QUAY_HALF_LENGTH = 100;
+/** 两条岸桥轨道的位置：陆侧、海侧。岸桥的门腿骑在它们上面。 */
+export const RAILS = [34, 58] as const;
+/** 岸边那一排系缆桩：从 z0 到 z1 每隔 pitch 米一只，离码头边沿 inset 米。护轮坎要在每只桩那里断开，给缆绳让路。 */
+export const MOORING = { z0: -96, z1: 96, pitch: 12, inset: 0.95 };
 /**
  * 靠在岸壁外面的两条船的水线轮廓（中心和半长、半宽）：货轮和撤离艇。
  * 船是 port.ts 里用盒子搭的，这里的数和那边的盒子对应；海面（atmosphere.ts）要知道船壳在哪，好在贴着它的水面上画白沫。
