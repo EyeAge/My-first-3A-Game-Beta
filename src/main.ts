@@ -82,6 +82,7 @@ async function boot() {
   scene.add(enemies.group);
   const ui = new UI(document.getElementById('ui')!, settings, input, auto);
   const mission = new Mission(port, enemies, ui, audio, weapon, player);
+  audio.setRelays(port.relays);          // 每只中继柜一条嗡嗡声：走近了才听得见，切断后停
   // 只有"正在玩"的时候才会受伤：登船之后等结算的那几秒里世界还在动，但人已经安全了
   enemies.onPlayerHit = (dmg, from) => { if (!player.alive || state !== 'playing') return; player.takeDamage(dmg, from, mission.time); audio.hurt(dmg); input.rumble(0.8, 0.5, 160); };
   player.onHit = (from) => ui.hitFrom(from.x, from.z);   // 每挨一下，HUD 上亮一道指向伤害来源的弧
@@ -313,6 +314,9 @@ async function boot() {
     if (port.interior.containsPoint(camera.position) !== indoors) setIndoors(!indoors);
     // 声音也要知道人在不在屋里：混响、雨声、枪声的尾音都跟着换。它自己会花三分之一秒左右平滑过渡，所以每帧告诉它一次就行
     audio.setInterior(indoors);
+    // 还要知道人在哪、面朝哪边：海浪和中继柜的嗡嗡声按距离变轻、按方位偏左偏右
+    camera.getWorldDirection(fwd);
+    audio.setListener(camera.position.x, camera.position.z, fwd.x, fwd.z);
     audio.update(dt);
 
     // 阵亡后界面出来之前的那一秒半里 HUD 还在：继续刷新它，血条才会落到 0，而不是停在挨最后一下之前的数（登船后等结算的那几秒同理）

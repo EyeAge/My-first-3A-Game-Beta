@@ -1,5 +1,5 @@
 import type { Surface } from '../world/colliders';
-import { rainOutdoor } from './ambience';
+import { containerBang, foghorn, gullCry, halyard, rainOutdoor, relayHum, seaLoop, windLoop } from './ambience';
 import { alert, groundDie, gullDie, gullFire, houndFire, houndStep, telegraph } from './enemysfx';
 import { stingAllCut, stingComplete, stingDeath, stingObjective } from './music';
 import { alarm, explosion, hurt, impactConcrete, impactEnemy, impactGlass, impactMetal, impactWater, impactWood, land, radioBlip, relayCut, ricochet, stepWater, uiClick, uiTick, whiz } from './sfx';
@@ -10,7 +10,7 @@ import { reloadBolt, reloadMagIn, reloadMagOut, rifleDry, rifleShot, rustle, she
  * 一个声音走哪条"总线"（总线 = 一组声音共用的一根线，后面可以统一处理）：
  *   world —— 场景里的声音（敌人、爆炸、弹着）：大部分送去混响，所以进了车间会"嗡"起来；
  *   near  —— 玩家自己身上的声音（枪、脚步）：只送一小部分去混响，不然自己的枪声糊成一片；
- *   amb   —— 一直响着的环境声（雨）：不进混响，整体压到 55%；
+ *   amb   —— 一直响着的环境声（雨、风、海）：不进混响，整体压到 55%；
  *   dry   —— 界面提示、雷声、枪声的尾音、挨打的闷响：不进混响，也不受暂停的影响；
  *   music —— 任务节点上的提示乐句。
  */
@@ -19,6 +19,8 @@ type Bus = 'world' | 'near' | 'amb' | 'dry' | 'music';
 export type AudioState = 'menu' | 'playing' | 'paused' | 'dead' | 'won';
 /** 敌人的持续音（旋翼 / 伺服电机）。key 用来认"还是不是同一个敌人"；vol、pan、rate 每帧更新。 */
 export interface LoopVoice { key: object; kind: 'rotor' | 'servo'; vol: number; pan: number; rate: number }
+/** 中继柜：只需要知道它在哪、断了没有（嗡嗡声按距离衰减，切断后停）。 */
+export interface HumSource { pos: { x: number; z: number }; cut: boolean }
 
 // ------------------------------------------------------------------ 声音表
 
@@ -79,8 +81,12 @@ const SOUNDS = {
   groundDie: one(groundDie, 0.9, MID, 'world', 2, 3, [7, 0.5]),           // 变体 0 机器狗 / 1 守卫
   explosion: one(explosion, 0.97, MID, 'world', 2, 3, [12, 0.5]),
   relayCut: one(relayCut, 0.75, MID, 'world', 1, 2),
-  // 天气
+  // 天气和远处零星的环境声
   thunder: one((sr, seed, v) => thunder(sr, seed, v === 1), 0.8, LO, 'dry', 2, 2),   // 变体 1 是打得近的那种
+  foghorn: one(foghorn, 0.5, LO, 'world', 1, 1),
+  gullCry: one(gullCry, 0.4, LO, 'world', 2, 2),
+  halyard: one(halyard, 0.3, MID, 'world', 2, 2),
+  containerBang: one(containerBang, 0.6, LO, 'world', 1, 1),
   // 界面和任务提示
   uiClick: one(uiClick, 0.3, HI, 'dry', 1, 2),
   uiTick: one(uiTick, 0.14, MID, 'dry', 1, 2),
@@ -93,6 +99,9 @@ const SOUNDS = {
   // 循环
   rain: loop(rainOutdoor, 0.5, MID),
   rainIn: loop(rainInterior, 0.7, MID),
+  wind: loop(windLoop, 0.5, LO),
+  sea: loop(seaLoop, 0.5, LO),
+  hum: loop(relayHum, 0.4, MID),
   rotor: loop(rotorLoop, 0.6, MID),
   servo: loop(servoLoop, 0.42, MID),
 } satisfies Record<string, Def>;
@@ -110,6 +119,8 @@ const seedOf = (name: string) => { let h = 2166136261; for (let i = 0; i < name.
 const BUS: Record<Bus, number> = { world: 1, near: 0.95, amb: 0.55, dry: 1, music: 0.4 };
 /** 敌人的持续音最多同时开几条：再多耳朵也分不清，白占资源。 */
 const MAX_LOOPS = 6;
+/** 海在哪：岸壁的 x 坐标再往外一米。海浪声从这条线上离玩家最近的那一点传过来。 */
+const SHORE_X = 63, SHORE_Z = 95;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 /**
@@ -127,7 +138,7 @@ const distanceOf = (vol: number) => (1.15 - vol) * 75;
 
 interface PlayOpts { gain?: number; pan?: number; rate?: number; jitter?: number; delay?: number; variant?: number }
 /** 一条一直开着的循环声：level 是此刻的音量（每帧朝目标靠一点，不直接跳）。 */
-interface Loop { src: AudioBufferSourceNode; gain: GainNode; level: number }
+interface Loop { src: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode | null; level: number }
 interface Voice { src: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode | null; seen: boolean; at: number }
 
 /**
@@ -152,9 +163,16 @@ export class GameAudio {
   /** 室内系数 0…1：进出门时不是"啪"地切换，而是用三分之一秒左右滑过去。所有跟屋里屋外有关的音量都由它算。 */
   private inside = 0;
   // ---- 环境声
-  private rain!: Loop; private rainIn!: Loop;
+  private rain!: Loop; private rainIn!: Loop; private wind!: Loop; private sea!: Loop;
   private ambient = 0;                                        // 环境声的总音量（平滑过的）
-  private pauseGain!: GainNode; private pauseLevel = 1;      // 暂停开关：场景那一路的总闸，和它此刻的开度
+  private gust = 0.4; private gustTarget = 0.4; private gustT = 2;            // 阵风：此刻的风力、正在靠近的风力、离下次换目标还有几秒
+  private nextFoghorn = 14 + Math.random() * 14; private nextGull = 5 + Math.random() * 8;
+  private nextHalyard = 4 + Math.random() * 6; private nextBang = 20 + Math.random() * 25;
+  private lx = 0; private lz = 0; private rx = 1; private rz = 0;            // 听的人在哪、他的右手边朝哪（都只看水平面）
+  private relays: readonly HumSource[] = [];
+  private hums: Loop[] = [];
+  // ---- 玩家状态
+  private pauseGain!: GainNode; private pauseLevel = 1;
   // ---- 枪声尾音、敌人的持续音
   private shotN = 0; private sinceShot = 9; private sinceTail = 9; private tailDue = false;
   private voices = new Map<object, Voice>();
@@ -254,15 +272,18 @@ export class GameAudio {
 
     // ---- 一直开着的循环：先全部静音，音量由 update() 每帧去调
     this.rain = this.startLoop('rain', 'amb'); this.rainIn = this.startLoop('rainIn', 'amb');
+    this.wind = this.startLoop('wind', 'amb'); this.sea = this.startLoop('sea', 'amb', true);
+    this.hums = this.relays.map(() => this.startLoop('hum', 'world', true));
   }
 
-  private startLoop(name: SoundName, bus: Bus): Loop {
-    const ctx = this.ctx!, src = ctx.createBufferSource(), gain = ctx.createGain();
+  private startLoop(name: SoundName, bus: Bus, panned = false): Loop {
+    const ctx = this.ctx!, src = ctx.createBufferSource(), gain = ctx.createGain(), pan = panned && ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     src.buffer = this.buffers[name][0]; src.loop = true;
     gain.gain.value = 0;
-    src.connect(gain); gain.connect(this.bus[bus]);
-    src.start();
-    return { src, gain, level: 0 };
+    src.connect(gain);
+    if (pan) { gain.connect(pan); pan.connect(this.bus[bus]); } else gain.connect(this.bus[bus]);
+    src.start(0, Math.random() * src.buffer.duration);       // 从循环里随机一处开始放：三只中继柜的嗡嗡声才不会完全同步
+    return { src, gain, pan, level: 0 };
   }
   /** 让一条循环的音量朝 target 靠一步（rate 越大靠得越快）。变化太小就不去动节点。 */
   private fade(l: Loop, target: number, rate: number, dt: number) {
@@ -274,6 +295,14 @@ export class GameAudio {
   setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.value = v; }
   /** 镜头是不是在屋里（车间的室内范围盒里）。每帧调用；真正的过渡在 update() 里。 */
   setInterior(inside: boolean) { this.insideTarget = inside ? 1 : 0; }
+  /** 听的人（镜头）在哪、面朝哪边。只看水平面：fx / fz 是朝向在地面上的投影，不必是单位长度。 */
+  setListener(x: number, z: number, fx: number, fz: number) {
+    const len = Math.hypot(fx, fz);
+    this.lx = x; this.lz = z;
+    if (len > 1e-4) { this.rx = -fz / len; this.rz = fx / len; }   // 朝向顺时针转 90° 就是右手边
+  }
+  /** 场上的中继柜（开局前告诉一次）。每只柜子一条嗡嗡声，音量每帧按距离算；cut 变成 true 就停。 */
+  setRelays(list: readonly HumSource[]) { this.relays = list; }
   /** 游戏进入了哪个阶段。暂停：场景里的声音在十分之一秒内全部关掉（包括已经响到一半的）；阵亡：环境声压到七成。 */
   setState(s: AudioState) { this.state = s; }
 
@@ -290,6 +319,7 @@ export class GameAudio {
     set(this.pauseGain, this.pauseLevel);
 
     this.updateAmbience(dt, P);
+    this.updateHums(dt);
 
     // ---- 枪声的尾音：停火 0.1 秒后补一声（见 shot）
     this.sinceShot += dt; this.sinceTail += dt;
@@ -297,14 +327,76 @@ export class GameAudio {
   }
 
   /**
-   * 环境声。总音量：游戏中 1，主菜单 0.6，阵亡 0.7，暂停 0。
-   * 屋外的雨 ×(1 − 0.93 × 室内系数)，屋里的雨 × 室内系数 —— 两条雨声此消彼长（数值照参考）。
+   * 环境声。总音量：游戏中 1，主菜单 0.6，阵亡 0.7，暂停 0。四条循环各自的音量（数值照参考）：
+   *   屋外的雨 ×(1 − 0.93 × 室内系数)，屋里的雨 × 室内系数 —— 两条雨声此消彼长；
+   *   风：跟着"阵风"走。每 3~9 秒换一个随机的风力目标，风力慢慢靠过去；风大时更响、音调也略高。进屋压到三成半；
+   *   海浪：从岸壁上离人最近的那一点传来，越靠近码头越响（25 米内满音量），并偏向海的那一侧。进屋压到一半。
+   *        参考的衰减起点是 10 米；我们的场地是它的两倍半大（出生点离海 81 米），按比例放大，不然大半张图上都听不到海。
+   * 再加上隔一阵子来一声的零星环境声（见 scatter）。
    */
   private updateAmbience(dt: number, P: number) {
-    const s = this.state;
-    this.ambient += ((s === 'paused' ? 0 : s === 'menu' ? 0.6 : s === 'dead' ? 0.7 : 1) - this.ambient) * (1 - Math.exp(-1.2 * dt));
-    this.fade(this.rain, this.ambient * (1 - 0.93 * P) * 0.95, 2, dt);
-    this.fade(this.rainIn, this.ambient * P * 0.95, 2, dt);
+    const s = this.state, paused = s === 'paused';
+    this.ambient += ((paused ? 0 : s === 'menu' ? 0.6 : s === 'dead' ? 0.7 : 1) - this.ambient) * (1 - Math.exp(-1.2 * dt));
+    if ((this.gustT -= dt) <= 0) { this.gustT = 3 + Math.random() * 6; this.gustTarget = 0.12 + Math.random() * 0.88; }
+    this.gust += (this.gustTarget - this.gust) * (1 - Math.exp(-0.5 * dt));
+    const A = this.ambient;
+    this.fade(this.rain, A * (1 - 0.93 * P) * 0.95, 2, dt);
+    this.fade(this.rainIn, A * P * 0.95, 2, dt);
+    this.fade(this.wind, A * (0.3 + 0.7 * this.gust) * (1 - 0.65 * P) * 0.75, 2, dt);
+    this.wind.src.playbackRate.value = 0.9 + 0.25 * this.gust;
+    const shoreZ = clamp(this.lz, -SHORE_Z, SHORE_Z), [far, pan] = this.locate(SHORE_X, shoreZ, 25, 0.6);
+    this.fade(this.sea, A * (1 - 0.5 * P) * far, 2, dt);
+    if (this.sea.pan) this.sea.pan.pan.value = pan;
+    if (!paused && s !== 'dead') this.scatter(dt, (s === 'menu' ? 0.7 : 1) * (1 - 0.7 * P));
+  }
+
+  /** 场景里某一点 (x, z) 传到耳朵里：按距离衰减到多少（ref / roll 见 falloff）、偏向哪一边（−1 全左 … 1 全右，最多偏到 0.8）。 */
+  private locate(x: number, z: number, ref: number, roll: number): [number, number] {
+    const dx = x - this.lx, dz = z - this.lz, dist = Math.hypot(dx, dz);
+    return [falloff(ref, roll, dist), dist > 0.1 ? ((dx * this.rx + dz * this.rz) / dist) * 0.8 : 0];
+  }
+
+  /**
+   * 零星的环境声：四样东西各有一个倒计时，数到零就响一声、再随机定下一次（间隔照参考）。
+   *   雾笛（40~70 秒一次）：从东边海上很远的地方传来；
+   *   海鸥（9~25 秒）：头顶上随便哪个方向，35~85 米外；
+   *   缆绳敲桅杆（6~17 秒）：在码头前沿，离得越远越轻；
+   *   集装箱的闷响（28~62 秒）：西半边堆场的深处。
+   * level 是整体音量（主菜单轻一些，进屋轻很多）。
+   */
+  private scatter(dt: number, level: number) {
+    const rnd = Math.random;
+    if ((this.nextFoghorn -= dt) <= 0) {
+      this.nextFoghorn = 40 + rnd() * 30;
+      this.play('foghorn', { gain: 0.34 * level, pan: this.locate(this.lx + 320, this.lz + (rnd() * 2 - 1) * 250, 400, 1)[1], rate: rnd() < 0.3 ? 0.89 : 1, jitter: 0.01 });
+    }
+    if ((this.nextGull -= dt) <= 0) {
+      this.nextGull = 9 + rnd() * 16;
+      const a = rnd() * 6.283;
+      this.play('gullCry', { gain: (0.16 + rnd() * 0.16) * level, pan: this.locate(this.lx + Math.cos(a) * 50, this.lz + Math.sin(a) * 50, 50, 1)[1], jitter: 0.1 });
+    }
+    if ((this.nextHalyard -= dt) <= 0) {
+      this.nextHalyard = 6 + rnd() * 11;
+      const [far, pan] = this.locate(SHORE_X + rnd() * 8, clamp(this.lz, -80, 80) + (rnd() - 0.5) * 50, 16, 0.5);
+      this.play('halyard', { gain: (0.3 + rnd() * 0.3) * level * far, pan, jitter: 0.08 });
+    }
+    if ((this.nextBang -= dt) <= 0) {
+      this.nextBang = 28 + rnd() * 34;
+      const a = 1.6 + rnd() * 3.2;                              // 1.6~4.8 弧度：cos 是负的，也就是西边
+      this.play('containerBang', { gain: (0.2 + rnd() * 0.16) * level, pan: this.locate(this.lx + Math.cos(a) * 150, this.lz + Math.sin(a) * 150, 150, 1)[1], jitter: 0.12 });
+    }
+  }
+
+  /**
+   * 中继柜的嗡嗡声：走到两米半以内是满音量，十米外只剩两成，三十米外基本听不见 —— 靠它能"听"出柜子在哪个方向。
+   * 切断之后很快关掉（切断的那一声"啪"和断电声另外放，见 relayDone）。
+   */
+  private updateHums(dt: number) {
+    for (let i = 0; i < this.hums.length && i < this.relays.length; i++) {
+      const r = this.relays[i], l = this.hums[i], [far, pan] = this.locate(r.pos.x, r.pos.z, 2.5, 1.4);
+      this.fade(l, r.cut ? 0 : 0.9 * far, r.cut ? 25 : 6, dt);
+      if (l.pan) l.pan.pan.value = pan;
+    }
   }
 
   // ------------------------------------------------------------------ 播放
