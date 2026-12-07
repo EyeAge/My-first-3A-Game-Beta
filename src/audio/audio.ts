@@ -2,7 +2,7 @@ import type { Surface } from '../world/colliders';
 import { containerBang, foghorn, gullCry, halyard, rainOutdoor, relayHum, seaLoop, windLoop } from './ambience';
 import { alert, groundDie, gullDie, gullFire, houndFire, houndStep, telegraph } from './enemysfx';
 import { stingAllCut, stingComplete, stingDeath, stingObjective } from './music';
-import { alarm, explosion, hurt, impactConcrete, impactEnemy, impactGlass, impactMetal, impactWater, impactWood, land, radioBlip, relayCut, ricochet, stepWater, uiClick, uiTick, whiz } from './sfx';
+import { alarm, earRing, explosion, hurt, impactConcrete, impactEnemy, impactGlass, impactMetal, impactWater, impactWood, land, radioBlip, relayCut, ricochet, stepWater, uiClick, uiTick, whiz } from './sfx';
 import { fadeEdges, irOutdoor, irShed, normalize, rainInterior, rifleTailIn, rifleTailOut, rotorLoop, servoLoop, stepConcrete, stepMetal, stepWood, thunder } from './synth';
 import { reloadBolt, reloadMagIn, reloadMagOut, rifleDry, rifleShot, rustle, shellBounce } from './weaponsfx';
 
@@ -11,7 +11,7 @@ import { reloadBolt, reloadMagIn, reloadMagOut, rifleDry, rifleShot, rustle, she
  *   world —— 场景里的声音（敌人、爆炸、弹着）：大部分送去混响，所以进了车间会"嗡"起来；
  *   near  —— 玩家自己身上的声音（枪、脚步）：只送一小部分去混响，不然自己的枪声糊成一片；
  *   amb   —— 一直响着的环境声（雨、风、海）：不进混响，整体压到 55%；
- *   dry   —— 界面提示、雷声、枪声的尾音、挨打的闷响：不进混响，也不受暂停的影响；
+ *   dry   —— 界面提示、雷声、枪声的尾音、挨打的闷响：不进混响，也不受"闷耳"和暂停的影响；
  *   music —— 任务节点上的提示乐句。
  */
 type Bus = 'world' | 'near' | 'amb' | 'dry' | 'music';
@@ -62,6 +62,7 @@ const SOUNDS = {
   stepWater: one(stepWater, 0.5, MID, 'near', 3, 3),
   land: one(land, 0.7, MID, 'near', 1, 2),
   hurt: one(hurt, 0.85, MID, 'dry', 1, 2),
+  earRing: one(earRing, 0.2, LO, 'dry', 1, 1),
   // 弹着
   impactMetal: one(impactMetal, 0.7, HI, 'world', 3, 4, [4, 0.7]),
   impactConcrete: one(impactConcrete, 0.7, HI, 'world', 3, 4, [4, 0.7]),
@@ -173,6 +174,9 @@ export class GameAudio {
   private hums: Loop[] = [];
   // ---- 玩家状态
   private pauseGain!: GainNode; private pauseLevel = 1;
+  private muffleFilter!: BiquadFilterNode;
+  /** 闷耳的程度 0…1：挨了打、爆炸离得近时抬起来，之后一秒多慢慢恢复。它控制一个低通滤波器（见 update）。 */
+  private muffle = 0;
   // ---- 枪声尾音、敌人的持续音
   private shotN = 0; private sinceShot = 9; private sinceTail = 9; private tailDue = false;
   private voices = new Map<object, Voice>();
@@ -219,7 +223,7 @@ export class GameAudio {
    * 接线图（数值照参考）：
    *
    *   world ×1 ───┬──────────────────────────┐
-   *   near ×0.95 ─┤                          ├→ 暂停开关 ────────────┐
+   *   near ×0.95 ─┤                          ├→ 闷耳低通 → 暂停开关 ─┐
    *   amb ×0.55 ──│──────────────────────────┤                       │
    *               │ world ×0.9 ┐             │                       ├→ 汇总 → 压缩器 → ×0.45 → 软削波 → 总音量 → 喇叭
    *               └ near ×0.32 ┴→ 发送 ─→ sendOut → 卷积(室外) ×0.75 ┤       │
@@ -248,16 +252,19 @@ export class GameAudio {
     comp.connect(gain(0.45, clip));
     const master = gain(1, comp);
 
-    // ---- 场景那一路：过一个暂停开关
+    // ---- 场景那一路：先过"闷耳"的低通，再过暂停开关
     this.pauseGain = gain(1, master);
-    this.bus = { world: gain(BUS.world, this.pauseGain), near: gain(BUS.near, this.pauseGain), amb: gain(BUS.amb, this.pauseGain), dry: gain(BUS.dry, master), music: gain(BUS.music, master) };
+    this.muffleFilter = ctx.createBiquadFilter();
+    this.muffleFilter.type = 'lowpass'; this.muffleFilter.frequency.value = 20000; this.muffleFilter.Q.value = 0.5;
+    this.muffleFilter.connect(this.pauseGain);
+    this.bus = { world: gain(BUS.world, this.muffleFilter), near: gain(BUS.near, this.muffleFilter), amb: gain(BUS.amb, this.muffleFilter), dry: gain(BUS.dry, master), music: gain(BUS.music, master) };
 
     // ---- 两路混响。脉冲响应必须按上下文自己的采样率来算（卷积节点不会替我们换算），所以只有它俩没法提前准备
     const buffer = (c: Clip) => { const b = ctx.createBuffer(c.ch.length, c.ch[0].length, c.sr); c.ch.forEach((d, i) => b.getChannelData(i).set(d)); return b; };
     const reverb = (ir: Float32Array[], wet: number) => {
       const conv = ctx.createConvolver();
       conv.buffer = buffer({ sr, ch: ir });
-      conv.connect(gain(wet, this.pauseGain));
+      conv.connect(gain(wet, this.muffleFilter));
       return conv;
     };
     const send = ctx.createGain(), outdoor = reverb(irOutdoor(sr, 4101), 0.75), shed = reverb(irShed(sr, 4102), 0.95);
@@ -303,8 +310,17 @@ export class GameAudio {
   }
   /** 场上的中继柜（开局前告诉一次）。每只柜子一条嗡嗡声，音量每帧按距离算；cut 变成 true 就停。 */
   setRelays(list: readonly HumSource[]) { this.relays = list; }
-  /** 游戏进入了哪个阶段。暂停：场景里的声音在十分之一秒内全部关掉（包括已经响到一半的）；阵亡：环境声压到七成。 */
-  setState(s: AudioState) { this.state = s; }
+  /**
+   * 游戏进入了哪个阶段。
+   *   暂停：场景里的声音在十分之一秒内全部关掉（包括已经响到一半的）；
+   *   阵亡：耳朵一下子"闷"掉（见 muffle），环境声压到七成；
+   *   新开一局（不是从暂停回来）：闷耳清零。
+   */
+  setState(s: AudioState) {
+    if (s === 'playing' && this.state !== 'paused') this.muffle = 0;
+    if (s === 'dead') this.muffle = 1;
+    this.state = s;
+  }
 
   /** 每帧调用：把所有"慢慢变"的量往前推一步，再写到节点上。 */
   update(dt: number) {
@@ -314,9 +330,14 @@ export class GameAudio {
     // ---- 屋里屋外：室外混响的发送量 1 → 0.1，车间混响 0 → 1（时间常数三分之一秒）
     const P = this.inside += (this.insideTarget - this.inside) * k(3);
     set(this.sendOut, 1 - 0.9 * P); set(this.sendIn, P);
-    // ---- 暂停开关
+    // ---- 暂停开关和闷耳
     this.pauseLevel += ((paused ? 0 : 1) - this.pauseLevel) * k(12);
     set(this.pauseGain, this.pauseLevel);
+    // 闷耳：低通的截止频率 = 20000 × 0.03^muffle。muffle = 0 时是 20000 赫兹（等于没滤），0.5 时约 3500，1 时只剩 600 —— 像隔着一堵墙。
+    // 平时用一秒多恢复；阵亡后停在 0.85 不再恢复
+    this.muffle += ((s === 'dead' ? 0.85 : 0) - this.muffle) * k(s === 'dead' ? 3 : 0.9);
+    const cutoff = 20000 * Math.pow(0.03, clamp(this.muffle, 0, 1));
+    if (Math.abs(this.muffleFilter.frequency.value - cutoff) > cutoff * 0.01) this.muffleFilter.frequency.value = cutoff;
 
     this.updateAmbience(dt, P);
     this.updateHums(dt);
@@ -516,8 +537,17 @@ export class GameAudio {
     if (wet) this.play('stepWater', { gain: gain * 0.8, rate: 0.9 });
     else if (surface === 'metal') this.play('stepMetal', { gain: gain * 0.8, rate: 0.9 });
   }
-  /** 挨了一下，damage 是掉了多少血：一声闷响，伤得越重越响。 */
-  hurt(damage = 10) { this.play('hurt', { gain: clamp(0.5 + damage / 40, 0.5, 1), jitter: 0.08 }); }
+  /**
+   * 挨了一下，damage 是掉了多少血。三件事（数值照参考）：
+   *   · 一声闷响，伤得越重越响；
+   *   · 伤害不小于 6 点时来一声耳鸣（1.8 秒内不重复）；
+   *   · 耳朵"闷"一下：场景里的声音被低通压住，一秒多才恢复。40 点的伤害闷到 0.7（截止频率降到 1700 赫兹左右）。
+   */
+  hurt(damage = 10) {
+    this.play('hurt', { gain: clamp(0.5 + damage / 40, 0.5, 1), jitter: 0.08 });
+    if (damage >= 6 && this.spaced('ring', 1.8)) this.play('earRing', { gain: clamp(damage / 28, 0.3, 1), jitter: 0.02 });
+    this.muffle = Math.max(this.muffle, clamp(damage / 40, 0.2, 0.7));
+  }
 
   // ------------------------------------------------------------------ 弹着、爆炸
 
@@ -546,10 +576,12 @@ export class GameAudio {
   whiz(pan: number) { if (this.spaced('whiz', 0.09)) this.play('whiz', { gain: 0.8, pan, jitter: 0.1 }); }
   /**
    * 爆炸。size 是规模（1 = 一架无人机坠地）：越大越响、音调越低。
+   * 离得近（15 米以内）会把耳朵震"闷"（5 米内闷到 0.8）。
    */
   explode(vol: number, pan: number, size = 1) {
     const k = clamp(size, 0.3, 3);
     this.world('explosion', vol, pan, { gain: clamp(0.6 + 0.25 * k, 0.5, 1.1), rate: clamp(1.12 - 0.1 * k, 0.8, 1.15), jitter: 0.04 });
+    this.muffle = Math.max(this.muffle, clamp(1 - (distanceOf(vol) - 5) / 10, 0, 0.8));
   }
 
   // ------------------------------------------------------------------ 敌人
