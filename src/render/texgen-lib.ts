@@ -153,8 +153,11 @@ export const GEN_PAINT_LAYERS = /* glsl */ `
   float primer = smoothstep(0.15, 0.4, chip) * (1.0 - steel);                          // 磕得浅：只露出底漆
   float rustN = fbm(uv, vec2(60.0), 4, 7.0);
   float fresh = steel * smoothstep(0.78, 0.86, fbm(uv, vec2(25.0), 3, 8.0));           // 少数是新磕的，钢还是亮的
-  // 锈的颜色：深褐到橙褐。别调得太暗 —— 掉漆的坑只有指甲盖大，离两三米看，太暗的锈就是一粒粒黑点
-  vec3 rustC = mix(srgb(0.3, 0.18, 0.12), srgb(0.47, 0.28, 0.16), rustN);
+  // 锈的颜色：深褐到橙褐。两件事要兼顾：
+  //   · 别太暗 —— 掉漆的坑只有指甲盖大，离两三米看，太暗的锈就是一粒粒黑点；
+  //   · 别太红 —— 这里的太阳是日出的橙色，红色通道本来就被它放大。红绿之比超过 1.6，白箱子上的锈斑看着就像溅上去的血点。
+  //     所以红绿之比保持在 1.5 上下（和参考一样），只是整体比参考亮
+  vec3 rustC = mix(srgb(0.29, 0.19, 0.135), srgb(0.45, 0.295, 0.18), rustN);
   rustC = mix(rustC, srgb(0.5, 0.33, 0.18), smoothstep(0.7, 0.95, fbm(uv, vec2(120.0), 2, 9.0)) * 0.5);
   vec3 overlay = vec3(0.0); float tintAmt = shade * (0.9 + 0.2 * (mid - 0.5) + 0.2 * (big - 0.5));
   // 灰尘膜：大片的脏 + 粗细不同的竖向冲刷条纹
