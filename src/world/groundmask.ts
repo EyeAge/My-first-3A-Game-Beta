@@ -86,22 +86,14 @@ const ANNEX = { minX: -104, maxX: -76, minZ: -34.5, maxZ: -12.5 };
 /** 有屋顶的地方：淋不到雨，不积水、也不潮。 */
 const ROOFED = [WORKSHOP, ANNEX];
 /**
- * 按规则补洼地时要绕开的地方：这里立着别的东西（港区大门、卡口、铁丝网围栏），水洼正好窝在门轨、岗亭和围栏脚下会很怪。
+ * 按规则补洼地时要绕开的两块地方。它们没有碰撞盒可查（见 crowded），所以单独列出来：
  * 只是“不在这里挖坑”，并不把地面垫高——噪声自己偶尔形成的一小片湿印还是会有。
  */
-const FENCE_CLEAR = 1;   // 围栏线两侧各留出一米
 const KEEP_CLEAR = [
   // 大门：门洞里外，连同贴着围墙里侧的那条推拉门地轨（东扇门拉开以后一直停到门厅东围栏跟前）
   { minX: GATE.x0 - 2, maxX: GATE_HALL.fenceE, minZ: 98.4, maxZ: 106 },
-  // 卡口的“岛”：岗亭、两只隔离墩、四根防撞柱围起来的那一块
+  // 卡口的“岛”：岗亭、两只隔离墩、四根防撞柱围起来的那一块。它们各有各的碰撞盒，但中间的空当也不该有水
   { minX: ROAD_X - 3.4, maxX: ROAD_X + 3.4, minZ: CHECKPOINT_Z - 2.6, maxZ: CHECKPOINT_Z + 2.6 },
-  // 门厅的两道围栏
-  { minX: GATE_HALL.fenceW - FENCE_CLEAR, maxX: GATE_HALL.fenceW + FENCE_CLEAR, minZ: GATE_HALL.z0 - FENCE_CLEAR, maxZ: GATE_HALL.z1 },
-  { minX: GATE_HALL.fenceE - FENCE_CLEAR, maxX: GATE_HALL.fenceE + FENCE_CLEAR, minZ: GATE_HALL.z0 - FENCE_CLEAR, maxZ: GATE_HALL.z1 },
-  // 场院的东、南、西三面围栏
-  { minX: YARD.x1 - FENCE_CLEAR, maxX: YARD.x1 + FENCE_CLEAR, minZ: YARD.z0, maxZ: YARD.z1 + FENCE_CLEAR },
-  { minX: YARD.x0 - FENCE_CLEAR, maxX: YARD.x1 + FENCE_CLEAR, minZ: YARD.z1 - FENCE_CLEAR, maxZ: YARD.z1 + FENCE_CLEAR },
-  { minX: YARD.x0 - FENCE_CLEAR, maxX: YARD.x0 + FENCE_CLEAR, minZ: YARD.z0, maxZ: YARD.z1 + FENCE_CLEAR },
 ];
 /**
  * 主干道上的车辙和路缘积水往南只画到卡口前面：车到了卡口要绕着岛走，再往南的门厅里还要拧一个 S 弯，
@@ -238,7 +230,7 @@ function occupied(x: number, z: number, margin = 0) {
  * 通道里的顺着通道拉长，贴着箱脚；码头上的顺着轨道；空场上的大而圆。
  * 用固定种子的随机数，所以每次生成的都是同一座港区。
  */
-function scatterBasins(quayX: number): Basin[] {
+function scatterBasins(quayX: number, obstacles: Footprint[]): Basin[] {
   const rng = mulberry32(90210);
   const out: Basin[] = [];
   const range = (a: number, b: number) => a + rng() * (b - a);
@@ -290,9 +282,32 @@ function scatterBasins(quayX: number): Basin[] {
     out.push([range(-104, 56), (south ? 1 : -1) * range(97.6, 98.8), long, long * range(0.3, 0.45), depth()]);
   }
   // 中心落在箱子或车间底下的不要；只是边缘伸到箱脚下面的留着（水本来就爱贴着箱脚积）。
-  // 碰到留空区的也不要：拿洼地的外接矩形（缩到八成——最外面那一圈本来就浅得存不住水）去和留空区比
+  // 碰到留空区的也不要：拿洼地的外接矩形（缩到八成——最外面那一圈本来就浅得存不住水）去和留空区比。
+  // 最后看一眼场上实际摆了什么：正好窝在一件东西底下的也不要
   return out.filter(([x, z, rx, rz]) => !occupied(x, z, -0.4)
-    && !KEEP_CLEAR.some((r) => x + rx * 0.8 > r.minX && x - rx * 0.8 < r.maxX && z + rz * 0.8 > r.minZ && z - rz * 0.8 < r.maxZ));
+    && !KEEP_CLEAR.some((r) => x + rx * 0.8 > r.minX && x - rx * 0.8 < r.maxX && z + rz * 0.8 > r.minZ && z - rz * 0.8 < r.maxZ)
+    && !crowded(x, z, rx, rz, obstacles));
+}
+
+/** 一件立在地上的东西的占地：世界坐标里的一个矩形。碰撞盒（colliders.ts 的 Box）天然满足这个形状，可以直接传进来。 */
+export interface Footprint { minX: number; maxX: number; minZ: number; maxZ: number }
+
+/**
+ * 这个洼地是不是“正好窝在一件东西底下”。算作是的有两种情况：
+ *   · 洼地的中心被压住了 —— 水面最宽的那一块看不见，只在东西四周露出一圈窄边；
+ *   · 一件小东西（占地不到 8 平方米：隔离墩、灯杆、围栏的一跨、岗亭）站在洼地的中间一带 —— 水洼被它从当中切成两半。
+ * 只是边上搭到大件的脚（集装箱、钢板垛）不算：水本来就爱贴着箱脚积。
+ *
+ * 道具的位置不是这个文件定的（清单在 layout/ 下面），所以不在这里抄一份坐标，而是让调用的地方把摆好以后的碰撞盒传进来：
+ * 以后清单怎么改，按规则补的洼地都会自己让开。手摆的那些（HERO_BASINS）不归这里管，挪了道具要自己看一眼。
+ */
+function crowded(x: number, z: number, rx: number, rz: number, obstacles: Footprint[]) {
+  for (const o of obstacles) {
+    if (x > o.minX - 0.3 && x < o.maxX + 0.3 && z > o.minZ - 0.3 && z < o.maxZ + 0.3) return true;
+    const small = (o.maxX - o.minX) * (o.maxZ - o.minZ) < 8;
+    if (small && o.maxX > x - rx * 0.7 && o.minX < x + rx * 0.7 && o.maxZ > z - rz * 0.7 && o.minZ < z + rz * 0.7) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- 车辙与排水沟
@@ -345,8 +360,12 @@ export interface GroundMask {
   rect: typeof MASK_RECT;
   texture: THREE.DataTexture;
   quayX: number;
-  /** 洼地总数和各类浅槽的数量，调试和写说明用。 */
-  stats: { heroBasins: number; scatteredBasins: number; ruts: number };
+  /**
+   * 洼地总数和各类浅槽的数量，调试和写说明用。
+   * crowdedHero 是“手摆的洼地里，现在正好窝在某件东西底下的那些”的中心坐标：按规则补的洼地会自己让开道具，手摆的不会，
+   * 所以改了道具清单以后看一眼这个列表——不是空的，就该去挪 HERO_BASINS 里对应的那一行了。
+   */
+  stats: { heroBasins: number; scatteredBasins: number; ruts: number; crowdedHero: [number, number][] };
 }
 
 let baked: GroundMask | null = null;
@@ -355,15 +374,17 @@ let baked: GroundMask | null = null;
  * 烘出地面掩码（只在加载时做一次，约一百万像素）。
  * res 是边长的像素数：1024 时一个像素约 18×21 厘米——看着粗，但水的岸线细节是着色器另外用噪声加的，
  * 这张图只管“大形”，而且着色器用双三次插值读它，凑多近都看不到像素格。
+ * obstacles 是场上已经摆好的东西的占地（见 crowded）；不给的话就只按堆位和房子来避让。
+ * 同一组 quayX、res 只烘一次，之后再调拿到的是头一回的结果。
  */
-export function bakeGroundMask(quayX: number, res = 1024): GroundMask {
+export function bakeGroundMask(quayX: number, res = 1024, obstacles: Footprint[] = []): GroundMask {
   if (baked && baked.quayX === quayX && baked.res === res) return baked;
   const { x0, z0, w, h } = MASK_RECT, dx = w / res, dz = h / res;
   const px = (x: number) => (x - x0) / dx - 0.5, pz = (z: number) => (z - z0) / dz - 0.5; // 世界坐标 → 像素下标（像素中心采样）
 
   // 第一步：把所有“往下挖”的东西累加到一张图上
   const carve = new Float32Array(res * res);
-  const hero = [...HERO_BASINS, ...DOWNPIPE_BASINS], scattered = scatterBasins(quayX);
+  const hero = [...HERO_BASINS, ...DOWNPIPE_BASINS], scattered = scatterBasins(quayX, obstacles);
   [...hero, ...scattered].forEach(([cx, cz, rx, rz, dep], index) => {
     // 只处理洼地周围的一小块：归一化距离 a 超过 3 以后 exp(−a²) 已经小到可以不管
     const reach = 1.74, warp = Math.min(0.9, Math.min(rx, rz) * BASIN_WARP), seed = 200 + index * 3;
@@ -468,7 +489,8 @@ export function bakeGroundMask(quayX: number, res = 1024): GroundMask {
   texture.magFilter = texture.minFilter = THREE.LinearFilter;    // 着色器里自己做双三次插值，只需要硬件的双线性
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
-  baked = { data, res, rect: MASK_RECT, texture, quayX, stats: { heroBasins: hero.length, scatteredBasins: scattered.length, ruts: rutList.reduce((s, r) => s + r.at.length, 0) } };
+  const crowdedHero = HERO_BASINS.filter(([x, z, rx, rz]) => crowded(x, z, rx, rz, obstacles)).map(([x, z]): [number, number] => [x, z]);
+  baked = { data, res, rect: MASK_RECT, texture, quayX, stats: { heroBasins: hero.length, scatteredBasins: scattered.length, ruts: rutList.reduce((s, r) => s + r.at.length, 0), crowdedHero } };
   return baked;
 }
 

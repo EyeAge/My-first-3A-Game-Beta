@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
 import { reflectionUniforms } from '../render/reflection';
 import { wetness } from '../render/surfaces';
-import { bakeGroundMask, isPuddleAt, puddleDepthAt } from './groundmask';
+import { bakeGroundMask, isPuddleAt, puddleDepthAt, type Footprint } from './groundmask';
 import { rainLevel } from './rain';
 import { groundDetailTextures, groundPaintTexture, stencilText } from './textures';
 
@@ -591,10 +591,11 @@ function buildPaintTexture() {
 }
 
 // ================================================================ 组装
-export function buildGround(quayX: number) {
+/** obstacles 是场上已经摆好的东西的占地：烘积水图时，按规则补的水洼会让开它们（groundmask.ts 的 crowded）。 */
+export function buildGround(quayX: number, obstacles: Footprint[] = []) {
   const group = new THREE.Group();
 
-  const mask = bakeGroundMask(quayX);
+  const mask = bakeGroundMask(quayX, 1024, obstacles);
   const detail = groundDetailTextures();
   const paint = buildPaintTexture();
   const reflection = reflectionUniforms();

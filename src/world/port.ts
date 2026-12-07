@@ -68,11 +68,6 @@ export function buildPort(progress: (msg: string) => void): Port {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
   const col = new THREE.Color();
 
-  // ---------------------------------------------------------------- 地面（湿路面、积水、标线都在 ground.ts）
-  progress('正在生成港区地面');
-  const { mesh: ground, group: groundGroup, reflection } = buildGround(QUAY_X);
-  group.add(groundGroup);
-
   // ---------------------------------------------------------------- 通用"盒子"批次
   // 起重机钢梁、灯杆、围墙、木箱……所有方盒子都塞进同一个 InstancedMesh，一次绘制调用画完。
   const beamList: { m: THREE.Matrix4; c: number }[] = [];
@@ -334,6 +329,13 @@ export function buildPort(progress: (msg: string) => void): Port {
   layShipCargo(containers, stage, { x: 69.6, y: 9.75, z: -86, rows: 12, bays: 7, rowPitch: 2.62, bayPitch: 12.6 }, [3, 4]);
   group.add(stage.build());
   group.add(containers.build(colliders)); // 碰撞盒在这一步登记（箱顶是金属面，开门箱是空壳）；必须排在下面建寻路网格之前
+
+  // ---------------------------------------------------------------- 地面（湿路面、积水、标线都在 ground.ts）
+  // 地面排在箱子和道具后面建：烘积水图的时候要知道哪里已经摆了东西，水洼才不会正好窝在一只隔离墩、一根灯杆底下。
+  // 传过去的是"立在地上"的碰撞盒（底面贴地、有一点高度的）；悬在半空的岸桥大梁、三厘米厚的车间地坪不算
+  progress('正在生成港区地面');
+  const { mesh: ground, group: groundGroup, reflection } = buildGround(QUAY_X, colliders.boxes.filter((b) => b.minY < 0.3 && b.maxY > 0.1));
+  group.add(groundGroup);
 
   // 车间里面的通用道具：清单在 workshopfit.ts（WORKSHOP_PROPS，车间自己的坐标，这里加上平移量）。
   // 全部用"室内版"材质 —— 淋不到雨，反射的是屋里而不是天空。二十几件几乎件件不同，实例化帮不上忙，
