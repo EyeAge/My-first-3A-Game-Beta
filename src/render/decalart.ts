@@ -21,6 +21,14 @@ const FONT_MONO = 'Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace'
 
 /** 这些字符太窄，或者中间本来就是空的，不抠断桥。 */
 const NO_BRIDGE = new Set(['I', '1', ' ', '-', '.', '/', ':', ',', "'", '!', '·']);
+/** 是不是汉字（统一表意文字的基本区）。 */
+const isHan = (ch: string) => { const c = ch.codePointAt(0) ?? 0; return c >= 0x4e00 && c <= 0x9fff; };
+/**
+ * 汉字的断桥抠在哪：两小段，[离基线多高, 多长]，单位是字号。
+ * 黑体的汉字大约占基线以上 0.83 到基线以下 0.07 个字号，这两段落在字高的四分之一和四分之三处：
+ * 正好咬在"口""田"这类方框的上、下两条边上，把封闭的框断开。
+ */
+const HAN_BRIDGES: [number, number][] = [[0.66, 0.13], [0.26, 0.13]];
 
 export interface TextOpts {
   /** 不给就是镂空喷字（stencil）。 */
@@ -52,7 +60,11 @@ export function measureText(g: CanvasRenderingContext2D, text: string, size: num
  * 写一行字。(x, baseline) 是基线上的起点（或者中点、终点，看 align）。返回实际画出来的宽度。
  *
  * 镂空喷字的"断桥"：真正的漏字板上，"口""O"这种封闭的笔画中间那块会掉下来，所以要留几根细条连着。
- * 喷出来的字于是每个都有断口。这里的做法很简单：每个字画完，在它正中间竖着抠掉一条。任何字体、汉字也一样适用。
+ * 喷出来的字于是每个都有断口。这里的做法很简单：每个字画完，在它正中间竖着抠掉一条。
+ * 字母和数字是从上到下整条抠掉（"O"变成左右两半，正是漏字板的样子）。
+ * 汉字不能整条抠：很多字正中间就是一根竖 —— "中""甲""车""电""重"—— 整条抠掉等于把这根竖擦没了，
+ * "甲"成了"曰"，"中"成了"口"。所以汉字只在这一条上抠两小段（见下面的 HAN_BRIDGES）：中间那根竖变成断开的三截，
+ * 路过的横画被咬出一个小豁口，字还是那个字。
  *
  * 字先画在一块临时画布上再贴过来 —— 因为"抠掉"用的是擦除模式，直接在目标上擦会把底下已经画好的东西（比如铭牌的金属底）一起擦穿。
  */
@@ -80,7 +92,9 @@ export function drawText(g: CanvasRenderingContext2D, text: string, x: number, b
       t.save();
       t.globalCompositeOperation = 'destination-out'; // 擦除模式：画到哪，哪就变透明
       t.fillStyle = '#000';
-      t.fillRect(pen + cw * 0.5 - size * 0.032, 0, size * 0.064, size * 1.4); // 断桥宽度 = 字号的 6.4%
+      const bx = pen + cw * 0.5 - size * 0.032, bw = size * 0.064;            // 断桥宽度 = 字号的 6.4%
+      if (isHan(ch)) for (const [up, len] of HAN_BRIDGES) t.fillRect(bx, base - size * up, bw, size * len);
+      else t.fillRect(bx, 0, bw, size * 1.4);
       t.restore();
     }
     pen += cw + spacing;
