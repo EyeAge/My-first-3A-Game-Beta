@@ -207,6 +207,7 @@ interface Walker extends Base {
   pushX: number; pushZ: number;                    // 被同伴和玩家"挤开"的速度
   goalX: number; goalZ: number; hasGoal: boolean;
   path: number[] | null; pathI: number; planT: number; stuckT: number;
+  nearest: number; stallT: number;                 // 这一趟离终点最近到过多少米；快到了却没再靠近，已经耗了多久（见 follow）
   doneX: number; doneZ: number;                    // 已经去看过（或确认走不到）的那个可疑位置
   fireX: number; fireZ: number; hasFire: boolean;  // 选好的射击位
   firePX: number; firePZ: number;                  // 选位那一刻玩家在哪：玩家走远了要重选
@@ -411,7 +412,7 @@ export class Enemies {
         ...base, spec, hp: spec.hp, cool: 0.6 + rnd(),
         es: 'move', esT: 0, moveT: 0, lungeCd: 0.3, waitT: rnd() * 1.5, shots: 0, bursts: 0, lead: 0.5,
         speed: 0, prevSpeed: 0, maxSpeed: 0, wantYaw: yaw, yawRate: 0, pushX: 0, pushZ: 0,
-        goalX: x, goalZ: z, hasGoal: false, path: null, pathI: 0, planT: 0, stuckT: 0, doneX: 1e9, doneZ: 1e9,
+        goalX: x, goalZ: z, hasGoal: false, path: null, pathI: 0, planT: 0, stuckT: 0, nearest: Infinity, stallT: 0, doneX: 1e9, doneZ: 1e9,
         fireX: x, fireZ: z, hasFire: false, firePX: x, firePZ: z, scan: rnd() * 6, blocked: false, probeT: 0, crouch: 0,
       };
       if (kind === 'hound') {
@@ -1080,7 +1081,7 @@ export class Enemies {
 
   private setGoal(e: Walker, x: number, z: number, force: boolean) {
     if (!force && e.hasGoal && Math.hypot(e.goalX - x, e.goalZ - z) < 0.5) return;
-    e.goalX = x; e.goalZ = z; e.hasGoal = true; e.planT = 0; e.stuckT = 0;
+    e.goalX = x; e.goalZ = z; e.hasGoal = true; e.planT = 0; e.stuckT = 0; e.nearest = Infinity; e.stallT = 0;
   }
 
   /**
@@ -1107,7 +1108,12 @@ export class Enemies {
     const nav = this.world.nav;
     while (e.pathI < p.length - 2 && nav.clearLine(x, z, p[e.pathI + 2], p[e.pathI + 3])) e.pathI += 2;
     const remain = Math.hypot(p[p.length - 2] - x, p[p.length - 1] - z);
-    if (remain < 0.45) { e.hasGoal = false; e.maxSpeed = 0; return true; }
+    // 眼看要到了（不到 2.5 米）、腿还在跑、却一直没再靠近终点：多半是终点被先到的同伴占着，自己被挤在外面原地踏步
+    // （几只敌人去同一个地方查看、而那个地方又走不到时，它们的路会收到同一格上）。这样耗了 0.8 秒就算到了，别再往里挤。
+    // nearest 记的是这一趟离终点最近到过多远：只有比它再近 3 厘米才算"有进展"，把计时清零
+    if (remain < e.nearest - 0.03) { e.nearest = remain; e.stallT = 0; }
+    else if (remain < 2.5 && (e.speed > 0.5 || e.blocked)) e.stallT += dt;   // 终点紧贴着墙、被前方探测拦着进退不得的，也算
+    if (remain < 0.45 || e.stallT > 0.8) { e.hasGoal = false; e.maxSpeed = 0; return true; }
     e.wantYaw = Math.atan2(p[e.pathI] - x, p[e.pathI + 1] - z);
     const off = Math.abs(wrap(e.wantYaw - e.yaw));
     // 还没转过来（偏了 1.1 弧度以上）就先原地转；偏得越多走得越慢；快到了也要减速，免得冲过头
