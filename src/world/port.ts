@@ -277,8 +277,10 @@ export function buildPort(progress: (msg: string) => void): Port {
   box(BOUNDS.minX - 0.6, 2.2, 0, 1.2, 4.4, 202, WALL, true);
   // 南围墙在主干道的尽头开一个门洞（门扇、门柱、岗亭在 layout/gate.ts 里摆），所以分成东西两段；
   // 洞口两边各砌一个比墙厚、比墙高的门垛，顶上压一块盖板。
-  // 门洞不用另外封：玩家的位置本来就被夹在 BOUNDS 以内（player.ts），走到门口就停住了 —— 看得见外面，子弹也打得出去
+  // 门洞用一堵看不见的墙封住：只挡人，子弹和视线照常穿过去（看得见外面，也打得出去）。
+  // 玩家的位置本来就被夹在 BOUNDS 以内（player.ts），平时碰不到它；这堵墙是保险 —— 哪天有人改了 BOUNDS，人也不会从大门走出地图
   const PIER = 1.6, southZ = BOUNDS.maxZ + 0.6;
+  colliders.add((GATE.x0 + GATE.x1) / 2, 2.5, southZ, GATE.x1 - GATE.x0, 5, 1.2, { playerOnly: true });
   for (const [from, to] of [[WALL_W, GATE.x0 - PIER], [GATE.x1 + PIER, WALL_E]]) box((from + to) / 2, 2.2, southZ, to - from, 4.4, 1.2, WALL, true);
   for (const x of [GATE.x0 - PIER / 2, GATE.x1 + PIER / 2]) {
     box(x, 2.5, southZ, PIER, 5, 1.5, 0x55585a, true);
