@@ -4,8 +4,12 @@ import { QUALITY_LABEL, type Quality, type Settings } from '../core/settings';
 // HUD 和菜单都是普通的 DOM 元素，盖在 WebGL 画布上面。
 // 文字、按钮这类东西用 HTML/CSS 做，比在 3D 里画省事得多，也更清晰。
 
-/** 一个目标标记（中继、撤离艇）在屏幕上的位置。edge = 目标在画面外，标记被夹在了屏幕边上；dim = 标记正好压在准星附近，画淡一些免得挡住瞄准。 */
-export interface Marker { label: string; x: number; y: number; dist: number; on: boolean; edge: boolean; dim: boolean }
+/**
+ * 一个目标标记（中继、撤离艇）。它在两个地方各画一次：画面里跟着目标走的菱形（x, y），和顶上罗盘条里的小菱形（bearing）。
+ * edge = 目标在画面外，标记被夹在了屏幕边上；dim = 标记正好压在准星附近，画淡一些免得挡住瞄准；
+ * short 是罗盘条上用的简称（一两个字）；bearing 是目标在玩家朝向的左右多少度（−180…180，右边为正）。
+ */
+export interface Marker { label: string; short: string; x: number; y: number; dist: number; bearing: number; on: boolean; edge: boolean; dim: boolean }
 export interface HudFrame {
   heading: number; hp: number; ammo: number; reserve: number; reloadP: number; spread: number; ads: number;
   /** 命中标记：hitSeq 每打中一次敌人加一（HUD 看到它变了就重播一次），hitKind 是这一次的种类。 */
@@ -13,8 +17,8 @@ export interface HudFrame {
   objective: string; cut: number;
   prompt: { text: string; progress: number } | null;
   damageFlash: number; markers: Marker[]; sprinting: boolean;
-  /** 算准星张多开、受击方向弧指向哪要用的：镜头的竖直视野（度）、画面高度（像素）、玩家的位置和朝向。 */
-  fov: number; viewH: number; px: number; pz: number; yaw: number;
+  /** 算准星张多开、受击方向弧指向哪、罗盘条多宽要用的：镜头的竖直视野（度）、画面的高和宽（像素）、玩家的位置和朝向。 */
+  fov: number; viewH: number; viewW: number; px: number; pz: number; yaw: number;
 }
 export interface ResultData { time: number; accuracy: number; kills: number; retries: number; cut: number; rating: string }
 export type Screen = 'main' | 'pause' | 'dead' | 'win' | null;
@@ -29,6 +33,7 @@ export class UI {
   private root: HTMLElement;
   private el: Record<string, HTMLElement> = {};
   private markerEls: HTMLElement[] = [];
+  private compassEls: HTMLElement[] = [];        // 罗盘条上的目标标记，和 markerEls 一一对应
   /** 受击方向弧，4 道轮着用：el 是它的元素，life 是还剩多少秒，(x, z) 是打你的那个东西在哪。 */
   private arcs: { el: HTMLElement; life: number; x: number; z: number }[] = [];
   /** 右上角的击毁 / 断开提示：每条活 4.2 秒，最后 0.6 秒淡出。 */
@@ -44,7 +49,7 @@ export class UI {
     root.innerHTML = /* html */ `
     <div class="hud" data-f="hud">
       <div class="hurt" data-f="hurt"></div>
-      <div class="compass"><div class="strip" data-f="strip">${strip}</div><i class="tick"></i><b data-f="bearing">000</b></div>
+      <div class="compass" data-f="compass"><div class="strip" data-f="strip">${strip}</div><i class="tick"></i><b data-f="bearing">000</b></div>
       <div class="objective"><div class="k">任务目标</div><div class="t" data-f="obj"></div>
         <div class="relays"><i></i><i></i><i></i><span data-f="relayN">中继 0/3</span></div></div>
       <div class="status"><div class="k">生命状态</div><div class="hp"><b data-f="hp">100</b><div class="bar"><i data-f="hpbar"></i></div></div></div>
@@ -153,6 +158,9 @@ export class UI {
       const m = document.createElement('div');
       m.className = 'marker'; m.innerHTML = '<i></i><b></b><span></span>';
       this.el.markers.appendChild(m); this.markerEls.push(m);
+      const c = document.createElement('div');
+      c.className = 'cm'; c.innerHTML = '<b></b><i></i>';
+      this.el.compass.appendChild(c); this.compassEls.push(c);
       // 受击方向弧：一个以准星为圆心的大方框，里面用 SVG 画顶上的一段圆弧和一个朝外的小尖角；整个框转到伤害来的方向
       const a = document.createElement('div');
       a.className = 'arc'; a.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M -38 -84 A 92 92 0 0 1 38 -84"/><path class="tip" d="M -7 -97 L 0 -106 L 7 -97"/></svg>';
@@ -285,10 +293,16 @@ export class UI {
     // 开镜过半就把目标标记收起来：瞄准的时候画面中间不该有东西挡着
     if (this.set('marksOn', f.ads < 0.5 ? 1 : 0)) this.el.markers.classList.toggle('off', f.ads >= 0.5);
 
+    // 罗盘条上每度 4 个像素。目标偏得太远就夹在条的两头（再往外是渐隐的边，画了也看不见），并画淡一些表示"还得再转"
+    const compassHalf = Math.min(420, f.viewW * 0.6) * 0.31;
     for (let i = 0; i < this.markerEls.length; i++) {
-      const m = this.markerEls[i], d = f.markers[i];
-      if (!d || !d.on) { if (this.set('mk' + i, 0)) m.style.display = 'none'; continue; }
-      if (this.set('mk' + i, 1)) m.style.display = '';
+      const m = this.markerEls[i], c = this.compassEls[i], d = f.markers[i];
+      if (!d || !d.on) { if (this.set('mk' + i, 0)) m.style.display = c.style.display = 'none'; continue; }
+      if (this.set('mk' + i, 1)) m.style.display = c.style.display = '';
+      const far = Math.abs(d.bearing * 4) > compassHalf, cx = Math.round(Math.max(-compassHalf, Math.min(compassHalf, d.bearing * 4)));
+      if (this.set('mkc' + i, cx)) c.style.transform = `translateX(${cx}px)`;
+      if (this.set('mkf' + i, far ? 1 : 0)) c.classList.toggle('edge', far);
+      if (this.set('mks' + i, d.short)) (c.children[0] as HTMLElement).textContent = d.short;
       m.style.transform = `translate(${d.x.toFixed(0)}px, ${d.y.toFixed(0)}px)`;
       if (this.set('mkl' + i, d.label)) (m.children[1] as HTMLElement).textContent = d.label;
       const dist = `${Math.round(d.dist)} 米`;

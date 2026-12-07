@@ -39,7 +39,12 @@ button, select, input { font: inherit; color: inherit; }
 .compass .strip span { flex: 0 0 60px; text-align: center; font-family: var(--f-mono); font-size: 11px; color: var(--bone-faint); padding-top: 3px; }
 .compass .strip span.major { color: var(--bone); font-family: var(--f); font-weight: 700; font-size: 13px; padding-top: 1px; }
 .compass .tick { position: absolute; left: 50%; bottom: 0; width: 1px; height: 9px; background: var(--signal); }
-.compass b { position: absolute; left: 50%; bottom: -1px; transform: translate(8px, 0); font-family: var(--f-mono); font-size: 10px; font-weight: 500; color: var(--signal); }
+.compass > b { position: absolute; left: 50%; bottom: -1px; transform: translate(8px, 0); font-family: var(--f-mono); font-size: 10px; font-weight: 500; color: var(--signal); }
+/* 罗盘条上的目标标记：一个小菱形，名字写在它左边（右边留给方位读数） */
+.compass .cm { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; will-change: transform; }
+.compass .cm i { position: absolute; left: -3px; bottom: 2px; width: 6px; height: 6px; transform: rotate(45deg); background: var(--signal); box-shadow: 0 0 2px #000; }
+.compass .cm b { position: absolute; right: 7px; bottom: -2px; font-size: 10px; font-weight: 700; color: var(--signal); white-space: nowrap; }
+.compass .cm.edge { opacity: .5; }
 
 .objective { position: absolute; top: var(--gt); left: var(--gl); max-width: 42vw; border-left: 2px solid var(--signal); padding-left: 12px; }
 .objective .t { font-size: 17px; font-weight: 700; margin: 3px 0 7px; letter-spacing: .04em; }

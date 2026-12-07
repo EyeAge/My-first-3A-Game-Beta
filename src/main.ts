@@ -181,8 +181,8 @@ async function boot() {
   // 闪电：隔半分钟到一分钟，云层里亮一下。它不是一盏灯——只是云自己发亮，再让空气整体亮一瞬
   const bolt = { wait: 22 + Math.random() * 25, t: 9, power: 0, value: 0 };
   const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), bufSize = new THREE.Vector2();
-  const markers: Marker[] = Array.from({ length: 4 }, () => ({ label: '', x: 0, y: 0, dist: 0, on: false, edge: false, dim: false }));
-  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 120, reloadP: 0, spread: 0, ads: 0, hitSeq: 0, hitKind: 'hit', objective: '', cut: 0, prompt: null, damageFlash: 0, markers, sprinting: false, fov: settings.fov, viewH: 720, px: 0, pz: 0, yaw: 0 };
+  const markers: Marker[] = Array.from({ length: 4 }, () => ({ label: '', short: '', x: 0, y: 0, dist: 0, bearing: 0, on: false, edge: false, dim: false }));
+  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 120, reloadP: 0, spread: 0, ads: 0, hitSeq: 0, hitKind: 'hit', objective: '', cut: 0, prompt: null, damageFlash: 0, markers, sprinting: false, fov: settings.fov, viewH: 720, viewW: 1280, px: 0, pz: 0, yaw: 0 };
 
   // 弹壳落地的"叮"：按落点离镜头的远近定音量；落在箱顶、钢板上（比地面高）更亮，落进水洼是一声"咚"。
   // 连射时弹壳成串地落，两声之间至少隔 0.04 秒，免得叠成一片噪音
@@ -194,13 +194,16 @@ async function boot() {
     audio.shellBounce(vol, pan, y < 0.05 && isPuddleAt(x, z) ? 'water' : y > 0.1 ? 'metal' : 'concrete');
   };
 
-  const placeMarker = (m: Marker, wx: number, wy: number, wz: number, label: string, on: boolean) => {
+  const placeMarker = (m: Marker, wx: number, wy: number, wz: number, label: string, short: string, on: boolean) => {
     m.on = on; if (!on) return;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     tmp.set(wx, wy, wz);
     m.dist = tmp.distanceTo(camera.position);
     // 走到跟前（3 米内）就不用再指了：这时标记只会挡住要看的东西
     if (Math.hypot(wx - camera.position.x, wz - camera.position.z) < 3) { m.on = false; return; }
+    // 目标在玩家朝向的左右多少度（罗盘条上的标记用）：目标的方位角减去镜头的朝向，折回 −180…180
+    m.short = short;
+    m.bearing = (((Math.atan2(wx - camera.position.x, -(wz - camera.position.z)) * 180) / Math.PI - frame.heading + 540) % 360) - 180;
     tmp.project(camera);
     const behind = tmp.z > 1;
     let x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * H;
@@ -312,9 +315,9 @@ async function boot() {
       frame.spread = weapon.spread; frame.ads = weapon.ads; frame.hitSeq = weapon.hitSeq; frame.hitKind = weapon.hitKind;
       frame.objective = mission.objective; frame.cut = mission.cut; frame.prompt = mission.prompt; frame.sprinting = player.sprinting;
       frame.damageFlash = player.damageFlash;
-      frame.fov = camera.fov; frame.viewH = canvas.clientHeight; frame.px = player.pos.x; frame.pz = player.pos.z; frame.yaw = player.yaw;
-      port.relays.forEach((r, i) => placeMarker(markers[i], r.pos.x, 3.2, r.pos.z, `中继 ${r.short}`, !r.cut));
-      placeMarker(markers[3], port.evacPos.x, 2.4, port.evacPos.z, '撤离艇', mission.cut >= 3);
+      frame.fov = camera.fov; frame.viewH = canvas.clientHeight; frame.viewW = canvas.clientWidth; frame.px = player.pos.x; frame.pz = player.pos.z; frame.yaw = player.yaw;
+      port.relays.forEach((r, i) => placeMarker(markers[i], r.pos.x, 3.2, r.pos.z, `中继 ${r.short}`, r.short, !r.cut));
+      placeMarker(markers[3], port.evacPos.x, 2.4, port.evacPos.z, '撤离艇', '撤离', mission.cut >= 3);
       ui.update(dt, frame);
     }
     hurt = damp(hurt, state === 'dead' ? 1 : clamp((40 - player.hp) / 40, 0, 1) * 0.7, 4, dt);
