@@ -310,8 +310,7 @@ export function bollardPost(o: SiteOpts = {}): PropModel {
     k.box('steel_galv', 0.17, 0.012, 0.17, 0, 0.006, 0, { c: 0.004 });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) stud(k, 'steel_galv', 0.011, 0.012, [sx * 0.066, 0.017, sz * 0.066]);
     k.cyl('paint_yellow', R + 0.006, 0.02, 0, 0.022, 0, { seg: 12, open: true, tint: [0.5, 0.48, 0.42] });
-    // 这么细的柱子不该把寻路网格里整整一格（2 米见方）都标成"不能走"，所以 noNav
-    return k.finish({ size: [0.17, 1, 0.17], grime: 0.6, boxes: [{ min: [-0.085, 0, -0.085], max: [0.085, 1, 0.085], surface: 'metal', noNav: true }] });
+    return k.finish({ size: [0.17, 1, 0.17], grime: 0.6, boxes: [{ min: [-0.085, 0, -0.085], max: [0.085, 1, 0.085], surface: 'metal' }] });
   });
 }
 
@@ -400,7 +399,7 @@ export function signPost(o: SignPostOpts = {}): PropModel {
     return k.finish({
       size: [0.6, 2.4, 0.08],
       boxes: [
-        { min: [-0.03, 0, -0.03], max: [0.03, 2.4, 0.03], surface: 'metal', noNav: true },            // 立柱
+        { min: [-0.03, 0, -0.03], max: [0.03, 2.4, 0.03], surface: 'metal' },            // 立柱
         { min: [-0.3, 1.44, 0.02], max: [0.3, 2.33, 0.04], surface: 'metal', bulletOnly: true },      // 牌面：只挡子弹，人蹭过去不会被一块铁皮卡住
       ],
     });
@@ -436,7 +435,7 @@ export function laneSign(o: LaneSignOpts = {}): PropModel {
     return k.finish({
       size: [BOARD_W, HEIGHT, 0.3],
       boxes: [
-        { min: [-0.06, 0, -0.06], max: [0.06, HEIGHT, 0.06], surface: 'metal', noNav: true },
+        { min: [-0.06, 0, -0.06], max: [0.06, HEIGHT, 0.06], surface: 'metal' },
         { min: [-BOARD_W / 2, boardY - BOARD_H / 2, back], max: [BOARD_W / 2, boardY + BOARD_H / 2, boardZ + THICK / 2], surface: 'metal', bulletOnly: true },
       ],
     });
@@ -538,7 +537,7 @@ export function lightMast(o: LightMastOpts = {}): PropModel {
       size: [0.8, 14, 0.8],
       boxes: [
         { min: [-0.4, 0, -0.4], max: [0.4, 0.32, 0.4], surface: 'concrete' },
-        { min: [-0.17, 0.32, -0.17], max: [0.17, 14, 0.17], surface: 'metal', noNav: true },
+        { min: [-0.17, 0.32, -0.17], max: [0.17, 14, 0.17], surface: 'metal' },
       ],
     });
     model.group.userData.lamps = LIGHT_MAST_LAMPS.map((l) => ({ pos: [...l.pos], dir: [...l.dir], color: LIGHT_MAST_COLOR }));
@@ -608,7 +607,7 @@ export function gatePost(o: SiteOpts = {}): PropModel {
     k.box('steel_dark', 0.22, 3.4, 0.22, 0, 1.7, 0, { c: 0.02 });
     k.box('hazard_stripes', 0.26, 1.2, 0.26, 0, 0.6, 0, { c: 0.02 });
     k.box('steel_dark', 0.26, 0.02, 0.26, 0, 3.41, 0, { c: 0.006 }); // 柱帽：盖住方管的管口，雨水才不会灌进去
-    return k.finish({ size: [0.26, 3.42, 0.26], boxes: [{ min: [-0.13, 0, -0.13], max: [0.13, 3.4, 0.13], surface: 'metal', noNav: true }] });
+    return k.finish({ size: [0.26, 3.42, 0.26], boxes: [{ min: [-0.13, 0, -0.13], max: [0.13, 3.4, 0.13], surface: 'metal' }] });
   });
 }
 
@@ -825,7 +824,7 @@ export function gateArm(o: GateArmOpts = {}): PropModel {
 
     const boxes: LocalBox[] = [
       { min: [BOX_X - 0.2, 0, -0.17], max: [BOX_X + 0.2, 1.1, 0.17], surface: 'metal' },
-      { min: [REST_X - 0.07, 0, -0.08], max: [REST_X + 0.07, 1, 0.08], surface: 'metal', noNav: true },
+      { min: [REST_X - 0.07, 0, -0.08], max: [REST_X + 0.07, 1, 0.08], surface: 'metal' },
     ];
     if (open < 0.5) boxes.push({ min: [BOX_X, PIVOT_Y - 0.07, -0.04], max: [REST_X, PIVOT_Y + 0.07, 0.04], surface: 'metal' });
     return k.finish({ size: [5, 1.2, 0.46], boxes });

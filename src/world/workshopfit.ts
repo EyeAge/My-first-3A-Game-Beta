@@ -110,7 +110,7 @@ function slab(k: Kit, mat: Mat, x0: number, y0: number, z0: number, x1: number, 
   k.box(mat, Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, o);
 }
 
-/** 登记一个碰撞盒。默认表面是金属；extra 里可以改表面，或者加 noNav / playerOnly 这些标记。 */
+/** 登记一个碰撞盒。默认表面是金属；extra 里可以改表面，或者加 playerOnly 这样的标记。 */
 function collide(boxes: LocalBox[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, extra: Partial<LocalBox> = {}) {
   boxes.push({ min: [Math.min(x0, x1), y0, Math.min(z0, z1)], max: [Math.max(x0, x1), y1, Math.max(z0, z1)], surface: 'metal', ...extra });
 }
@@ -185,7 +185,7 @@ function buildMezzanine(k: Kit, boxes: LocalBox[]) {
     post(k, 'paint_grey', 0.14, 0.14, x, FLOOR, 2.3, z, { bevel: 0.01 });   // 只立到主梁底：柱子和梁一样宽，再往上两者的侧面会叠在同一个平面上闪
     k.box('steel_dark', 0.26, 0.012, 0.26, x, FLOOR + 0.006, z, { plain: true });
     k.box('steel_dark', 0.2, 0.012, 0.2, x, 2.294, z, { plain: true });
-    collide(boxes, x - 0.08, 0, z - 0.08, x + 0.08, DECK.top, z + 0.08, { noNav: true });   // noNav：柱子太细，不值得让寻路为它绕道
+    collide(boxes, x - 0.08, 0, z - 0.08, x + 0.08, DECK.top, z + 0.08);
   }
 
   // ---- 两面墙：下面一圈墙板、中间一圈窗、上面一圈墙板。南面是整段，东面到南墙的内皮为止（免得两块板在墙角叠在一起）
@@ -249,8 +249,8 @@ function buildMezzanine(k: Kit, boxes: LocalBox[]) {
   k.box(emissive(0xcfe2ff, 2.4), 1.2, 0.04, 0.14, -13, 4.95, -25.8, { raw: true, plain: true });
 
   // ---- 碰撞：办公室是一整个实心盒（进不去）；楼面一块薄板，人可以从下面走
-  collide(boxes, ROOM.x0, 2.48, ROOM.z0, ROOM.x1, ROOM.top + 0.08, ROOM.z1, { noNav: true });
-  collide(boxes, DECK.x0, 2.48, DECK.z0, DECK.x1, DECK.top, DECK.z1, { noNav: true });
+  collide(boxes, ROOM.x0, 2.48, ROOM.z0, ROOM.x1, ROOM.top + 0.08, ROOM.z1);
+  collide(boxes, DECK.x0, 2.48, DECK.z0, DECK.x1, DECK.top, DECK.z1);
 }
 
 // ------------------------------------------------------------------ 走道
@@ -287,7 +287,7 @@ function buildCatwalk(k: Kit, boxes: LocalBox[]) {
   for (const x of [-15.6, -12.75, -9.85]) {
     post(k, 'paint_grey', 0.1, 0.1, x, FLOOR, 2.34, postZ, { bevel: 0.01 });
     k.box('steel_dark', 0.2, 0.012, 0.2, x, FLOOR + 0.006, postZ, { plain: true });
-    collide(boxes, x - 0.06, 0, postZ - 0.06, x + 0.06, 2.48, postZ + 0.06, { noNav: true });
+    collide(boxes, x - 0.06, 0, postZ - 0.06, x + 0.06, 2.48, postZ + 0.06);
   }
   slab(k, 'paint_grey', WALK.x0, 2.34, postZ - 0.06, WALK.x1, 2.48, postZ + 0.06, { c: 0.006 });
 
@@ -297,9 +297,9 @@ function buildCatwalk(k: Kit, boxes: LocalBox[]) {
   for (const [h, r] of [[1.05, 0.021], [0.55, 0.016]]) k.tube('paint_yellow', [-10.2, WALK.top + h, gapZ], [-9.72, WALK.top + h - 0.05 + (h > 1 ? 0 : 0.02), STAIR.z - 0.485], r, { seg: 6, cap: true });
 
   // 碰撞：板是实的；栏杆只挡人（playerOnly）—— 参考里栏杆是一堵 1 米高的实心墙，站在走道上往下打，子弹会被看不见的墙挡住
-  collide(boxes, WALK.x0, WALK.top - 0.08, WALK.z - 0.6, WALK.x1, WALK.top, WALK.z + 0.6, { noNav: true });
-  collide(boxes, WALK.x0, WALK.top, WALK.z + 0.53, WALK.x1, WALK.top + 1.05, WALK.z + 0.6, { noNav: true, playerOnly: true });
-  collide(boxes, -10.25, WALK.top, WALK.z - 0.6, WALK.x1, WALK.top + 1.05, WALK.z - 0.54, { noNav: true, playerOnly: true });
+  collide(boxes, WALK.x0, WALK.top - 0.08, WALK.z - 0.6, WALK.x1, WALK.top, WALK.z + 0.6);
+  collide(boxes, WALK.x0, WALK.top, WALK.z + 0.53, WALK.x1, WALK.top + 1.05, WALK.z + 0.6, { playerOnly: true });
+  collide(boxes, -10.25, WALK.top, WALK.z - 0.6, WALK.x1, WALK.top + 1.05, WALK.z - 0.54, { playerOnly: true });
 }
 
 // ------------------------------------------------------------------ 钢梯

@@ -453,8 +453,8 @@ function buildRoof(c: Ctx): Workshop['roofHoles'] {
         }
         if (runStart >= 0) {
           // 一段连着的板合用一个碰撞盒。碰撞盒只能是横平竖直的，所以斜屋面在碰撞上是 4 级台阶。
-          // noNav：它在头顶上，不该挡住地面上的寻路。
-          boxes.push({ min: [ROOF_X0 + runStart * COL_W, EAVE + RISE * Math.max(0, t0) - 0.05, Math.min(zA, zB)], max: [x0, EAVE + RISE * t1 + 0.08, Math.max(zA, zB)], surface: 'metal', noNav: true });
+          // （它在头顶上：寻路只看离地 1.5 米以内的盒子，自然不会被屋面挡住。）
+          boxes.push({ min: [ROOF_X0 + runStart * COL_W, EAVE + RISE * Math.max(0, t0) - 0.05, Math.min(zA, zB)], max: [x0, EAVE + RISE * t1 + 0.08, Math.max(zA, zB)], surface: 'metal' });
           runStart = -1;
         }
         if (col < ROOF_COLS) {

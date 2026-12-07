@@ -1,7 +1,7 @@
 /** 表面是什么做的：决定子弹打上去的声音和火花、脚踩上去的声音。 */
 export type Surface = 'metal' | 'wood' | 'rubber' | 'dirt' | 'concrete';
 /** 轴对齐包围盒。整个港区的碰撞都用它表示：集装箱、墙、起重机支腿。 */
-export interface Box { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number; surface?: Surface; noNav?: boolean }
+export interface Box { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number; surface?: Surface }
 export interface RayHit { t: number; nx: number; ny: number; nz: number; surface?: Surface }
 export interface BoxOpts {
   surface?: Surface;
@@ -9,8 +9,6 @@ export interface BoxOpts {
   bulletOnly?: boolean;
   /** 只挡人，子弹和视线可以穿过去（比如栏杆、铁丝网）。 */
   playerOnly?: boolean;
-  /** 不算进寻路网格（比如人头顶以上的东西、可以跨过去的矮东西）。 */
-  noNav?: boolean;
 }
 
 export class Colliders {
@@ -22,7 +20,6 @@ export class Colliders {
   add(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, o?: BoxOpts): Box {
     const b: Box = { minX: cx - sx / 2, maxX: cx + sx / 2, minY: cy - sy / 2, maxY: cy + sy / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2 };
     if (o?.surface) b.surface = o.surface;
-    if (o?.noNav) b.noNav = true;
     if (!o?.bulletOnly) this.boxes.push(b);
     if (!o?.playerOnly) this.rayBoxes.push(b);
     return b;

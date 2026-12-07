@@ -253,7 +253,7 @@ export function buildPort(progress: (msg: string) => void): Port {
   indoor.add(fit.group);
   group.add(shop.group, indoor);
   // 碰撞盒逐个登记（墙是薄的，门洞留着）。盒子上带的标记原样传进去：surface 决定弹着和脚步的声音，
-  // noNav 是"寻路不用管它"（屋面、细柱子），playerOnly 是"只挡人不挡子弹"（栏杆、吊架的 A 字腿）。
+  // playerOnly 是"只挡人不挡子弹"（栏杆、吊架的 A 字腿）。
   // 3 厘米厚的地坪也登记：人走进门会被它垫高 3 厘米（迈得上去），和摆在地坪上的道具、钢梯的第一级对得上；子弹打在屋里的地上，弹孔也才贴在地坪面上而不是埋在它下面
   for (const b of [...shop.boxes, ...fit.boxes]) colliders.add((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2, b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], b);
   // 屋里的 4 盏点光：太阳照不到的角落靠它们给一层暖色的底光。它们很弱（正下方地面的照度大约只有太阳的九分之一），不投影

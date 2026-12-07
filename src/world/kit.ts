@@ -30,7 +30,7 @@ export type Mat = SurfaceName | THREE.Material;
 type Axis = 'x' | 'y' | 'z';
 
 /** 模型自带的碰撞盒，用模型自己的坐标表示。摆到场景里的时候再换算成世界坐标。 */
-export interface LocalBox { min: V3; max: V3; surface?: Surface; bulletOnly?: boolean; playerOnly?: boolean; noNav?: boolean }
+export interface LocalBox { min: V3; max: V3; surface?: Surface; bulletOnly?: boolean; playerOnly?: boolean }
 /** 搭好的一件东西：网格、碰撞盒、占地尺寸 [x, y, z]。底面在 y=0，原点在占地中心。 */
 export interface PropModel { group: THREE.Group; boxes: LocalBox[]; size: V3; name: string }
 

@@ -47,9 +47,10 @@ export class NavGrid {
     const blocked = this.blockedCells = new Uint8Array(n);
     this.cost = new Float32Array(n); this.from = new Int32Array(n); this.state = new Uint8Array(n);
 
-    // ---- 第一步：把每个碰撞盒"压"到格子上
+    // ---- 第一步：把每个碰撞盒"压"到格子上。只有两种盒子不算障碍：矮到能迈过去的，和高到在头顶上的。
+    // 灯杆、防撞柱、标志牌的立柱这些细东西也照算：半米一格的网格里，一根柱子只占两三格，敌人绕一步就过去了
     for (const b of col.boxes) {
-      if (b.noNav || b.maxY < STEP_OVER || b.minY > HEADROOM) continue;
+      if (b.maxY < STEP_OVER || b.minY > HEADROOM) continue;
       // 减去的那一丁点是为了：盒子的边正好落在格线上时，不把只是"挨着"的那一排格子也算进去
       const x0 = Math.max(0, Math.floor((b.minX - PAD - minX) / CELL + 1e-6)), x1 = Math.min(w - 1, Math.floor((b.maxX + PAD - minX) / CELL - 1e-6));
       const z0 = Math.max(0, Math.floor((b.minZ - PAD - minZ) / CELL + 1e-6)), z1 = Math.min(h - 1, Math.floor((b.maxZ + PAD - minZ) / CELL - 1e-6));
