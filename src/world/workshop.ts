@@ -533,11 +533,20 @@ function buildFrame(c: Ctx) {
   for (const z of COLUMN_Z) inn.box('paint_grey', X1 - X0 - 0.6, 0.14, 0.14, (X0 + X1) / 2, EAVE - 0.25, z, { plain: true });
 
   // 交叉拉杆：只在两头的开间里。细圆钢拉成 X 形，防止整排刚架像多米诺骨牌一样顺着屋脊方向倒
-  for (const [a, b] of [[BAYS[0] + 0.4, BAYS[1]], [BAYS[4], BAYS[5] - 0.4]]) {
-    for (const z of COLUMN_Z) {   // 墙面上的
-      inn.tube('steel_galv', [a, 1.35, z], [b, 5.3, z], 0.016, { seg: 5 });
-      inn.tube('steel_galv', [b, 1.35, z + 0.04], [a, 5.3, z + 0.04], 0.016, { seg: 5 });   // 两根错开 4 厘米，不然会在交叉点穿过彼此
-    }
+  const [southZ, northZ] = COLUMN_Z, westBay = [BAYS[0] + 0.4, BAYS[1]], eastBay = [BAYS[4], BAYS[5] - 0.4];
+  // 墙面上的：[从哪根柱, 到哪根柱, 贴着哪一列柱子, 上端拴多高]。
+  // 西北角那一格是夹层办公室（见 workshopfit.ts）：参考在那里照样拉了一对，结果两根圆钢从楼板和办公室里穿过去。
+  // 真盖房子的时候，被设备占住的开间不设支撑，挪到隔壁开间 —— 这里也这么办：北墙西头的那一对改设在第二个开间。
+  // 办公室比第一个开间宽出 80 厘米、屋顶高 5 米，所以这一对的上端要拴到 6.5 米（檐口系杆下面），从办公室的屋顶上方越过去。
+  const wallBraces: [number, number, number, number][] = [
+    [westBay[0], westBay[1], southZ, 5.3], [eastBay[0], eastBay[1], southZ, 5.3], [eastBay[0], eastBay[1], northZ, 5.3],
+    [BAYS[1], BAYS[2], northZ, 6.5],
+  ];
+  for (const [a, b, z, top] of wallBraces) {
+    inn.tube('steel_galv', [a, 1.35, z], [b, top, z], 0.016, { seg: 5 });
+    inn.tube('steel_galv', [b, 1.35, z + 0.04], [a, top, z + 0.04], 0.016, { seg: 5 });   // 两根错开 4 厘米，不然会在交叉点穿过彼此
+  }
+  for (const [a, b] of [westBay, eastBay]) {
     for (const side of [1, -1]) { // 屋面下的
       const zEave = RIDGE_Z + side * (HALF_SPAN - 0.6), zRidge = RIDGE_Z + side * 0.3;
       inn.tube('steel_galv', [a, EAVE - 0.2, zEave], [b, RIDGE - 0.4, zRidge], 0.014, { seg: 5 });
