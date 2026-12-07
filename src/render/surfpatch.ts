@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // three.js 的标准材质（MeshStandardMaterial）已经会算光照了，我们不重写它，只在它的着色器里"动几处手术"：
 // three.js 的着色器是由一段段具名的代码块（#include <xxx>）拼起来的，把其中几块换成自己的就行。换掉的是：
 //
-//   取颜色（map_fragment）       —— 四种染色方式、大面积的深浅不均（macro）、被雨打湿
+//   取颜色（map_fragment）       —— 四种染色方式、大面积的深浅不均（macro）、被雨打湿、铁丝网的半透明
 //   取粗糙度 / 金属度 / 法线 / 遮蔽 —— 都从同一张"遮蔽-粗糙-金属"图里读；湿的地方更光滑；水珠
 //
 // 雨湿是这里最要紧的一件事：它不是画在贴图里的，而是每个像素按"这块表面朝哪"现算的 ——
@@ -239,29 +239,21 @@ const FRAG_MAP = /* glsl */ `
   }
 #endif
 
-#ifdef SURF_ACUT
-  // 铁丝网：靠"alpha 小于阈值就不画"镂空。问题是远处一根丝还不到一个像素宽，要么整根消失、要么一闪一闪。
-  // 办法：先估计贴图被缩小了多少级（lod）。贴图缩小以后，每个像素的 alpha 其实是"这一小块里铁丝占了几成"；
-  // 所以一旦开始缩小，就不再用固定的 0.5 当阈值，而是给每个像素一个 0…1 的阈值 —— 占了三成的像素有三成的机会留下。
-  // 这样不管隔多远，留下来的像素占的比例都等于铁丝真正占的比例：近处是一根根丝，再远是一层"薄纱"。
+#ifdef SURF_NET
+  // 铁丝网：按贴图的 alpha（这里有没有铁丝）做半透明混合。
   //
-  // 阈值怎么给：以前用一张看起来随机的花纹，留下来的像素东一个西一个，隔十几米看是一片雪花噪点。
-  // 现在用 4×4 的"有序抖动"表（拜耳矩阵）：16 个阈值在每 4×4 个像素里排成固定的棋盘式次序，
-  // 留下来的像素自然排成整齐的网点 —— 远看是一张均匀的细网，正好像铁丝网本身。
+  // 以前的做法是"镂空"：alpha 小于阈值的像素干脆不画。近处没问题，远处就不行了 —— 一根丝还不到一个像素宽，
+  // 一个像素要么全画要么全不画，只能靠"每个像素一个不同的阈值"（抖动）凑出平均的疏密。那些抖动的网点是钉在屏幕上的：
+  // 镜头一动，网点不动，后面的景物在网点后面滑过去，像隔着一层纱窗看世界；网眼的周期和网点的周期还会互相"打架"，冒出一条条横带。
+  //
+  // 半透明就没有这些事：贴图缩小以后，每个像素的 alpha 本来就是"这一小块里铁丝占了几成"，直接拿它当不透明度 ——
+  // 近处是一根根边缘柔和的丝，远处自然化成一层均匀的薄纱，镜头怎么动都不闪。
+  // 代价：它不写深度（见 surfaces.ts），所以别的半透明物体和它之间的前后次序只能靠 three.js 按距离排，偶尔会排错。
   { vec2 texelsPerPixel = fwidth(surfUv) * uSurfMisc.z; float lod = log2(max(max(texelsPerPixel.x, texelsPerPixel.y), 1e-4));
-    vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
-    // 拜耳矩阵不用查表。2×2 的那张是 [[0, 3], [2, 1]]（对角线上的两格先亮，免得连成横线或竖线）；
-    // 4×4 的 = 每个像素在自己 2×2 小格里的次序 × 4 + 这个小格在大格里的次序
-    vec2 hi = floor(cell * 0.5), lo = cell - hi * 2.0;
-    float fine = lo.x != lo.y ? (lo.y > 0.5 ? 2.0 : 3.0) : (lo.x > 0.5 ? 1.0 : 0.0);
-    float coarse = hi.x != hi.y ? (hi.y > 0.5 ? 2.0 : 3.0) : (hi.x > 0.5 ? 1.0 : 0.0);
-    float dither = (fine * 4.0 + coarse + 0.5) / 16.0;                 // 0.03 … 0.97，共 16 档
-    float cut = mix(0.5, dither, smoothstep(0.5, 2.5, lod));
     // 贴图里的铁丝画得比真的粗（真的 3 毫米丝、5 厘米网眼，只挡住一成多的面积；画那么细近看就没了）。
-    // 近处粗一点没关系，远处要按真的来：把"占了几成"打个折，隔着网才看得清后面的东西，不会变成一块毛玻璃
-    float covered = sampledDiffuseColor.a * mix(1.0, 0.4, smoothstep(0.5, 3.0, lod));
-    diffuseColor.a = covered > cut ? 1.0 : 0.0;
-    diffuseColor.rgb *= mix(1.0, 0.45, smoothstep(1.5, 4.5, lod)); }   // 远处留下来的像素其实代表更细的丝，压暗一些，免得阳光下变成一片白
+    // 近处粗一点没关系，远处要按真的来：lod（贴图被缩小了几级）越大，把"占了几成"打的折越多，最多打到六折，
+    // 隔着网才看得清后面的东西，不会变成一块毛玻璃
+    diffuseColor.a = sampledDiffuseColor.a * mix(1.0, 0.6, smoothstep(0.5, 3.0, lod)); }
 #endif
 `;
 
@@ -330,7 +322,7 @@ const FRAG_DEBUG = /* glsl */ `
 /**
  * 给一个标准材质的着色器动手术。在 material.onBeforeCompile 里调用。
  * 材质上需要已经设好这几个宏：SURF_TINT（0–3），可选 SURF_FX（要不要不均匀和雨湿）、SURF_TRIPLANAR（三平面投影；
- * 再加 SURF_WORLD 就是按世界坐标投影）、SURF_ACUT（铁丝网镂空）。
+ * 再加 SURF_WORLD 就是按世界坐标投影）、SURF_NET（铁丝网：按贴图的 alpha 半透明）。
  */
 export function patchSurfaceShader(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: SurfaceUniforms) {
   Object.assign(shader.uniforms, uniforms);

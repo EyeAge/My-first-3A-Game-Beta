@@ -34,7 +34,9 @@ export interface SurfaceDef {
   wet: Wet; macro: Macro;
   /** 凹凸的强弱倍数。 */
   nrm: number;
-  transparent?: boolean; alphaCut?: boolean; doubleSide?: boolean;
+  transparent?: boolean; doubleSide?: boolean;
+  /** 网状的东西（铁丝网）：贴图的 alpha 是"这里有没有丝"，按它做半透明混合，见 surfpatch.ts 的 SURF_NET。 */
+  net?: boolean;
   /** 提前几级换用小贴图（见 surfpatch.ts 里 SURF_LOD 的说明）。只给花纹很规则、远看会出摩尔纹的质感用。 */
   lodBias?: number;
   /** 一张贴图里有几道竖条纹（波纹板是 8 道波）。给了这个数，远处会把条纹状的凹凸平滑地抹掉，不出摩尔纹。 */
@@ -89,7 +91,7 @@ export const SURFACES = {
   steel_rust: def('rust', { wet: W_RUST }),
   diamond_plate: def('diamond', { wet: W_METAL }),
   corrugated_roof: def('corrugated', { wet: W_METAL, lodBias: 1, stripes: 8 }),
-  chainlink: def('chainlink', { tint: 3, wet: W_NONE, macro: M_OFF, alphaCut: true, doubleSide: true }),
+  chainlink: def('chainlink', { tint: 3, wet: W_NONE, macro: M_OFF, net: true, doubleSide: true }),
   aluminium: def('brushed', { tint: 1, color: 0xc4c8cb, rough: 1.15, wet: W_METAL, macro: M_SMALL }),
   brass: def('brushed', { tint: 1, color: 0xc29a45, rough: 0.9, wet: W_METAL, macro: [0.1, 0.08, 20, 0] }),
   hazard_stripes: def('hazard', { wet: W_PAINT }),
@@ -211,16 +213,21 @@ function dress(mat: THREE.MeshStandardMaterial) {
   mat.normalScale.set(d.nrm, d.nrm);
   mat.opacity = 1; // 透明度交给贴图的 alpha
   if (d.transparent) { mat.depthWrite = false; mat.envMapIntensity = 1.4; } // 玻璃：不挡住后面的东西；反光加强一点才看得出是玻璃
-  if (d.alphaCut) mat.alphaTest = 0.5;
+  if (d.net) {
+    // 铁丝网：半透明混合，不写深度（网眼里的像素要是写了深度，网后面的东西就被"空气"挡住了）。
+    // alphaTest 0.03：几乎全空的像素直接丢掉，省一次混合。
+    // forceSinglePass：three.js 画"双面的半透明物体"默认要画两遍（先背面后正面），一张薄网没有前后之分，一遍就够
+    mat.transparent = true; mat.depthWrite = false; mat.alphaTest = 0.03; mat.forceSinglePass = true;
+  }
 
-  // 透明的和镂空的材质不做雨湿和不均匀（玻璃上的雨滴已经画在贴图里了）
-  const world = !!o.world, tri = !!o.triplanar || world, fx = !d.transparent && !d.alphaCut, cut = !!d.alphaCut && !tri;
+  // 透明的和网状的材质不做雨湿和不均匀（玻璃上的雨滴已经画在贴图里了）
+  const world = !!o.world, tri = !!o.triplanar || world, fx = !d.transparent && !d.net, net = !!d.net && !tri;
   // 宏（define）决定着色器里走哪条分支。宏相同的材质会共用同一个编译好的着色器程序
   const defines: Record<string, string | number> = { STANDARD: '', SURF_TINT: d.tint };
   if (tri) defines.SURF_TRIPLANAR = '';
   if (world) defines.SURF_WORLD = '';
   if (fx) defines.SURF_FX = '';
-  if (cut) defines.SURF_ACUT = '';
+  if (net) defines.SURF_NET = '';
   if (d.lodBias) defines.SURF_LOD = d.lodBias.toFixed(2);
   if (d.stripes) defines.SURF_STRIPES = d.stripes.toFixed(1);
   if (DEBUG_VIEW) defines.SURF_DEBUG = '';
@@ -233,7 +240,7 @@ function dress(mat: THREE.MeshStandardMaterial) {
   };
   mat.onBeforeCompile = (shader) => patchSurfaceShader(shader, uniforms);
   // three.js 靠这个字符串判断"两个材质能不能共用一个程序"。颜色、湿度这些都是 uniform，不影响程序本身
-  mat.customProgramCacheKey = () => `surf1|${d.tint}${tri ? 't' : ''}${world ? 'w' : ''}${fx ? 'f' : ''}${cut ? 'a' : ''}${d.lodBias ? 'l' + d.lodBias : ''}${d.stripes ? 's' + d.stripes : ''}${DEBUG_VIEW ? 'd' : ''}`;
+  mat.customProgramCacheKey = () => `surf1|${d.tint}${tri ? 't' : ''}${world ? 'w' : ''}${fx ? 'f' : ''}${net ? 'n' : ''}${d.lodBias ? 'l' + d.lodBias : ''}${d.stripes ? 's' + d.stripes : ''}${DEBUG_VIEW ? 'd' : ''}`;
   mat.userData.set = set.key; mat.userData.tile = set.tile; mat.userData.interior = !!o.interior;
   mat.needsUpdate = true;
 }

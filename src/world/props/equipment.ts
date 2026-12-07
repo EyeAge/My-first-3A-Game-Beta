@@ -655,12 +655,14 @@ export function rebarCage(o: EquipOpts & { color?: PaintColor } = {}): PropModel
     // 四根角柱。比上圈矮 2 毫米：两个顶面要是一样高，重叠的地方会闪
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(frame, 0.07, H - 0.102, 0.07, sx * (L / 2 - 0.035), 0.1 + (H - 0.102) / 2, sz * (W / 2 - 0.035), { tint: shade(k.range(0.85, 1)) });
     const meshH = H - 0.25, meshY = 0.15 + meshH / 2; // 铁丝网的高和中心高度
+    // 网面不投影：阴影贴图一个像素有好几厘米，分辨不出网眼，投出来只会是一整块实心的黑影（围栏的网面也是这么处理的）
+    const thin = { cast: false };
     for (const s of [-1, 1]) {
       k.box(frame, L, 0.06, 0.06, 0, H - 0.03, s * (W / 2 - 0.03), { tint: shade(0.95) });   // 上圈（长边）
       k.box(frame, L, 0.05, 0.05, 0, 0.62, s * (W / 2 - 0.03), { plain: true, tint: shade(0.9) }); // 腰圈
-      k.plane('chainlink', L - 0.14, meshH, [0, meshY, s * (W / 2 - 0.035)]);
+      k.plane('chainlink', L - 0.14, meshH, [0, meshY, s * (W / 2 - 0.035)], thin);
       k.box(frame, 0.06, 0.06, W, s * (L / 2 - 0.03), H - 0.03, 0, { tint: shade(0.95) });   // 上圈（短边）
-      k.plane('chainlink', W - 0.14, meshH, [s * (L / 2 - 0.035), meshY, 0], { rot: [0, HALF, 0] });
+      k.plane('chainlink', W - 0.14, meshH, [s * (L / 2 - 0.035), meshY, 0], { rot: [0, HALF, 0], ...thin });
     }
     // 14 根细钢筋。位置用"乘一个无理数再取小数部分"来排：看起来乱，但不会扎堆，换个 seed 整体挪一挪
     for (let i = 0; i < 14; i++) {

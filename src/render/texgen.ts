@@ -45,7 +45,7 @@ export const SETS = {
   rust: { fn: 'rust', size: 0.5, tile: 1.2, bump: 3 },
   diamond: { fn: 'diamond', size: 0.5, tile: 0.5, bump: 2 },
   corrugated: { fn: 'corrugated', size: 0.5, tile: [0.6096, 2.286], bump: 19 },
-  chainlink: { fn: 'chainlink', size: 0.5, tile: 0.5, bump: 5 },
+  chainlink: { fn: 'chainlink', size: 0.5, tile: 0.5714, bump: 5 }, // 8 个网眼 × 7.14 厘米
   hazard: { fn: 'hazard', size: 0.5, tile: 1, bump: 2.5 },
   gunmetal: { fn: 'gunmetal', size: 0.5, tile: 0.25, bump: 0.3, param: [0.6] },
   anodized: { fn: 'gunmetal', size: 0.5, tile: 0.25, bump: 0.25, param: [0.2], seed: 11 },
