@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SAFE_GLSL } from './post';
 
 /** 地面材质要用到的几个共享 uniform：反射画面、把世界坐标换算成反射画面坐标的矩阵、开关、时间。 */
 export interface ReflectionUniforms {
@@ -22,34 +23,62 @@ export function reflectionUniforms(): ReflectionUniforms {
  * 这是整个游戏里最贵的一项效果（场景要画两遍），所以分辨率跟画质档位走，低画质直接关掉。
  */
 export class PlanarReflection {
+  /** 镜像相机直接画进去的那一张（不带逐级缩小图）。 */
+  private raw: THREE.WebGLRenderTarget | null = null;
+  /** 过完“保险丝”、带逐级缩小图的那一张：地面着色器采样的是它。 */
   private rt: THREE.WebGLRenderTarget | null = null;
   private cam = new THREE.PerspectiveCamera();
+  // “保险丝”那一趟要画的东西：一个盖满整个画面的大三角形（比两个三角形拼的矩形少一条对角线上的重复像素）
+  private fuse = new THREE.Mesh(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)),
+    new THREE.ShaderMaterial({
+      uniforms: { tRaw: { value: null as THREE.Texture | null } },
+      vertexShader: /* glsl */ `void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      // 原样抄一遍，只是每个分量都过一下 slSafe：非数、负数变成 0，大得离谱的封顶（post.ts 里有它的写法为什么是这样）。
+      // 用 texelFetch 按像素下标取，不做任何插值——插值会把一个坏像素先抹到邻居身上
+      fragmentShader: /* glsl */ `uniform sampler2D tRaw;${SAFE_GLSL}
+        void main(){ gl_FragColor = vec4(slSafe(texelFetch(tRaw, ivec2(gl_FragCoord.xy), 0).rgb), 1.0); }`,
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
+    }),
+  );
+  private fuseCam = new THREE.Camera();
   private scale = 0;
   private frames = 0;
 
-  constructor(private gl: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private uniforms: ReflectionUniforms, private hidden: () => THREE.Object3D[]) {}
+  constructor(private gl: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private uniforms: ReflectionUniforms, private hidden: () => THREE.Object3D[]) {
+    this.fuse.frustumCulled = false;   // 它永远盖满画面，不用判断在不在镜头里
+  }
 
   /** scale 是反射贴图相对屏幕的分辨率比例，0 表示关闭。 */
   configure(scale: number, w: number, h: number) {
     this.scale = scale;
     this.rt?.dispose(); this.rt = null;
+    this.raw?.dispose(); this.raw = null;
     this.uniforms.uReflOn.value = 0; this.uniforms.tRefl.value = null;
     this.frames = 0;
     if (scale <= 0) return;
     // 带 mipmap：越粗糙的地面采样越模糊的那一级，潮湿但没积水的地方反射就是糊的。
     // 宽取 16 的整数倍、高取 8 的整数倍：每一级 mipmap 都是上一级对半缩，边长能多整除几次 2，前几级就不会因为取整丢掉一行一列
     const width = Math.max(64, Math.round((w * scale) / 16) * 16), height = Math.max(32, Math.round((h * scale) / 8) * 8);
+    //
+    // 场景不直接画进这张带缩小图的贴图，而是先画进 raw，再抄过来，中间过一道“保险丝”。
+    // 原因：缩小图是把四个像素平均成一个，一级一级往下做的。场景里只要有一个像素算出了非数（0 除以 0 之类），
+    // 平均出来的还是非数——第一级坏 1 个像素，往下每一级都还有 1 个坏像素，可它盖住的面积一级比一级大四倍。
+    // 潮湿的路面采样的正是很糊的那几级，于是湿地面上凭空多出一个黑方块（再被泛光晕成一大团）。
+    // 在做缩小图之前把坏像素换成 0，它就永远只是 1 个不起眼的黑点
+    this.raw = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.rt = new THREE.WebGLRenderTarget(width, height, {
-      type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
     });
+    (this.fuse.material as THREE.ShaderMaterial).uniforms.tRaw.value = this.raw.texture;
     this.uniforms.tRefl.value = this.rt.texture;
     this.uniforms.uReflLod.value = Math.log2(height / 270);
   }
 
   render(time: number) {
-    const { gl, camera, cam, rt } = this;
+    const { gl, camera, cam, rt, raw } = this;
     this.uniforms.uReflTime.value = time;
-    if (!rt) return;
+    if (!rt || !raw) return;
     // 头两帧先不画：阴影贴图还没生成
     if (this.frames++ < 2 || camera.position.y <= 0.05) { this.uniforms.uReflOn.value = 0; return; }
 
@@ -83,9 +112,11 @@ export class PlanarReflection {
     for (const o of hide) o.visible = false;
     const prevTarget = gl.getRenderTarget(), prevShadow = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false; // 阴影沿用上一帧的，不为反射重算
-    gl.setRenderTarget(rt);
+    gl.setRenderTarget(raw);
     gl.clear();
     gl.render(this.scene, cam);
+    gl.setRenderTarget(rt);             // 过保险丝，抄进带缩小图的那一张（画完以后 three.js 会自动重做它的各级缩小图）
+    gl.render(this.fuse, this.fuseCam);
     gl.setRenderTarget(prevTarget);
     gl.shadowMap.autoUpdate = prevShadow;
     for (const o of hide) o.visible = true;
