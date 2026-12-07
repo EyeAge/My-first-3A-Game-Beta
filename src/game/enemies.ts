@@ -1341,22 +1341,41 @@ export class Enemies {
       e.blocked = d < reach && !this.world.nav.clearLine(pos.x, pos.z, pos.x + fx * (d + 0.3), pos.z + fz * (d + 0.3));
     }
     const stuckInside = !this.walkable(pos.x, pos.z);   // 万一被挤进了不可走的格子：放它自己走出来
-    if ((!this.walkable(nx, nz) && !stuckInside) || (e.blocked && (!lunging || e.esT < 0.3))) {
-      if (e.blocked) {
+    const probed = e.blocked && (!lunging || e.esT < 0.3);
+    if (!probed && (stuckInside || this.walkable(nx, nz))) {
+      pos.x = nx; pos.z = nz;
+      e.stuckT = Math.max(0, e.stuckT - dt);             // 走得顺的时候把"被挡了多久"慢慢消掉：只有最近一半以上的时间都在被挡，才会攒够 0.5 秒
+    } else {
+      const brake = Math.pow(0.6, dt * 60);              // 撞上东西时速度每帧打六折（一两帧就基本停住）
+      if (probed) {
         // 正前方有东西：只保留被挤开的那点位移，并固定往一侧拐（每个敌人拐的方向由它的随机相位决定）
         const sx = pos.x + e.pushX * dt, sz = pos.z + e.pushZ * dt;
         if (this.walkable(sx, sz)) { pos.x = sx; pos.z = sz; }
         e.yawRate += (e.phase > Math.PI ? 1 : -1) * 4 * dt;
-      } else if (this.walkable(nx, pos.z)) pos.x = nx;   // 贴着障碍滑过去：只走 x 或只走 z
-      else if (this.walkable(pos.x, nz)) pos.z = nz;
-      e.speed *= Math.pow(0.6, dt * 60);
+        e.speed *= brake;
+      } else {
+        // 这一步要迈进不可走的格子。按顺序试三种退路：
+        //   1. 不算被同伴挤开的那部分位移 —— 是同伴把它往墙上挤，挤不动就不挤，照自己的方向接着走；
+        //   2. 只走 x 或只走 z —— 贴着障碍滑过去。
+        // 滑得动就不刹车：路线擦着某一格的边过去是常事，以前每滑一帧速度就打六折，结果是贴着墙根一点点蹭，要蹭好几秒。
+        // 只有"实际挪动的"比"想走的"少时才把速度压下来，正对着墙（一点都挪不动）时和原来一样很快停住
+        const x0 = pos.x, z0 = pos.z, ox = x0 + fx * e.speed * dt, oz = z0 + fz * e.speed * dt;
+        if (this.walkable(ox, oz)) { pos.x = ox; pos.z = oz; }
+        else if (this.walkable(nx, z0)) pos.x = nx;
+        else if (this.walkable(x0, nz)) pos.z = nz;
+        e.speed = Math.min(e.speed, Math.max(Math.hypot(pos.x - x0, pos.z - z0) / dt, e.speed * brake));
+      }
       e.stuckT += dt;
       if (e.stuckT > 0.5) {
         e.stuckT = 0; e.planT = 0;
-        if (e.mode === 'engage' && e.es === 'move') this.pickFirePos(e, player);
-        else if (e.mode === 'patrol') e.hasGoal = false;
+        if (e.mode === 'engage' && e.es === 'move') {
+          // 已经到射击位跟前了（掩体点都紧贴着道具，正对着道具走过去会被它自己拦住、贴不上去）：就地开始瞄。
+          // 不然重选一次多半还是选中这个点，在原地一遍遍地"重新出发"
+          if (Math.hypot(e.fireX - pos.x, e.fireZ - pos.z) < 2.5) { e.es = 'aim'; e.esT = 0; e.hasGoal = false; }
+          else this.pickFirePos(e, player);
+        } else if (e.mode === 'patrol') e.hasGoal = false;
       }
-    } else { pos.x = nx; pos.z = nz; }
+    }
   }
 
   /** 机器狗开一枪：即时命中（没有飞行时间），打没打中当场就算。 */
