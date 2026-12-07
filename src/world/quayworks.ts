@@ -13,7 +13,7 @@ import { MOORING, QUAY_HALF_LENGTH, RAILS } from './layout/plan';
 //   岸壁      压顶下面的直墙，越靠近水面越湿越黑；每隔 6 米一根竖着的锈钢护舷条，船靠上来先碰到它；
 //   轨道      岸桥的钢轨：一条磨亮的轨头坐在锈迹斑斑的轨腰上，两侧隔一米多一个压板，两头各一个黄色的车挡。
 //
-// 全部用材质库里现成的四种材质（水泥、磨亮的钢、黄漆、锈钢），同一种材质的零件焊成一个网格 —— 整条码头只多四次绘制调用。
+// 全部用材质库里现成的四种材质（水泥、磨亮的钢、黄漆、锈钢），同一种材质的零件焊成一个网格 —— 整条码头只多四次绘制调用，一万五千个三角形。
 
 const SEGMENT = 6;                 // 压顶和岸壁 6 米一段。接缝对着码头面上的板缝（地面的板缝在 z = 6n + 3）
 const COPING = { x0: -0.5, x1: 0.8, top: 0.028, bottom: -0.6 };   // 压顶的截面（x 相对码头边沿 quayX）
@@ -39,9 +39,11 @@ export function buildQuayWorks(quayX: number): PropModel {
     const shade = k.range(0.86, 1.04);                               // 每段水泥的深浅差一点：不是同一天浇的
     k.box('concrete', cw, COPING.top - COPING.bottom, len, cx, (COPING.top + COPING.bottom) / 2, z, { c: 0.03, tint: shade, cast: false });
     // 包边的角钢：盖住压顶朝海的那条棱，比压顶面高出 8 毫米
-    k.box('steel_worn', 0.09, 0.2, len, quayX + COPING.x1 - 0.035, COPING.top + 0.008 - 0.1, z, { tint: k.range(0.75, 1), cast: false });
-    // 黄漆带：4 毫米厚的一层漆，刷在压顶靠里的 16 厘米上
-    k.box('paint_yellow', 0.16, 0.004, len, quayX + COPING.x0 + 0.08, COPING.top + 0.002, z, { plain: true, tint: k.range(0.8, 1), cast: false });
+    k.box('steel_worn', 0.09, 0.2, len, quayX + COPING.x1 - 0.035, COPING.top + 0.008 - 0.1, z, { plain: true, tint: k.range(0.75, 1), cast: false });
+    // 黄漆带：4 毫米厚的一层漆，刷在压顶靠里的 16 厘米上。
+    // 它不写 cast: false：Kit 把“同材质、投不投影子也相同”的零件焊成一个网格，护轮坎（黄漆、要投影子）在后面，
+    // 这里跟它保持一致，两样就并成一个网格、一次画完；4 毫米厚的东西投不出看得见的影子，多投这一份不碍事
+    k.box('paint_yellow', 0.16, 0.004, len, quayX + COPING.x0 + 0.08, COPING.top + 0.002, z, { plain: true, tint: k.range(0.8, 1) });
     // 岸壁：压顶下面的直墙。顶上是干的浅灰，越往下越湿越黑、带一点青（常年泡在水里的那一截）。
     // 盒子只有上下两排顶点，颜色从上到下自动过渡，正好是一道渐变。tint 拿到的 y 是盒子自己的坐标（中心为 0）
     const wet: Rgb = [0.26, 0.3, 0.27];
