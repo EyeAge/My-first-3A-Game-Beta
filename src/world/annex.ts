@@ -29,9 +29,20 @@ export function buildAnnex(): PropModel {
   sheets('z', D, x1); sheets('z', D, -x1); sheets('x', W, z1); sheets('x', W, -z1);
   // 四个墙角的包角板和檐口的收边：把板与板的接缝盖住
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box('steel_dark', 0.16, H - SKIRT, 0.16, sx * x1, (H + SKIRT) / 2, sz * z1, { tint: 0.8 });
-  k.box('steel_dark', W + 0.3, 0.22, D + 0.3, 0, H + 0.02, 0, { tint: 0.7 });
-  // 屋面：比檐口略低的一块平板（从地面看不到，无人机飞过时能看到）
-  k.box('corrugated_roof', W - 0.2, 0.08, D - 0.2, 0, H - 0.1, 0, { tint: 0.6, plain: true });
+  // 檐口的收边：绕屋顶一圈 25 厘米宽的深色压顶，比屋面高出 15 厘米（女儿墙）。
+  // 它必须是"一圈"而不是一整块板 —— 以前这里是一块盖住整个屋顶的实心板，屋面板被它压在底下，从上面看整个屋顶是一片黑。
+  const CAP = 0.25, capY = H + 0.02;
+  for (const s of [-1, 1]) {
+    k.box('steel_dark', W + 0.3, 0.22, CAP, 0, capY, s * (z1 + 0.15 - CAP / 2), { tint: 0.7 });
+    k.box('steel_dark', CAP, 0.22, D + 0.3 - 2 * CAP, s * (x1 + 0.15 - CAP / 2), capY, 0, { tint: 0.7 });
+  }
+  // 屋面：比压顶低 15 厘米的平屋面（从地面看不到，站在箱顶上、或者无人机飞过时能看到）。
+  // 和墙板一样切成 4 米宽的一张张，每张深浅差一点；波纹顺着 z 走（雨水往东西两边的檐沟排）
+  const ROOF_Y = H - 0.02, strips = Math.round(W / 4), stripW = (W - 0.2) / strips;
+  for (let i = 0; i < strips; i++) {
+    const shade = k.range(0.7, 0.86);
+    k.box('corrugated_roof', stripW - 0.01, 0.08, D - 0.2, -(W - 0.2) / 2 + (i + 0.5) * stripW, ROOF_Y - 0.04, 0, { tint: [shade, shade * 0.99, shade * 0.97], plain: true });
+  }
 
   // 东墙（朝堆场）：三樘卷帘门
   const DOOR_W = 4.2, DOOR_H = 4.6;
@@ -62,10 +73,10 @@ export function buildAnnex(): PropModel {
   }
   // 屋顶的两台风机和一根排气管：给屋顶的轮廓线加一点起伏
   for (const [x, z] of [[-6, -4], [5, 3]] as const) {
-    k.box('steel_galv', 2.2, 1.1, 1.6, x, H + 0.68, z, { c: 0.03, tint: 0.8 });
-    k.cyl('steel_dark', 0.5, 0.12, x, H + 1.28, z, { seg: 14, tint: 0.6 });
+    k.box('steel_galv', 2.2, 1.1, 1.6, x, ROOF_Y + 0.55, z, { c: 0.03, tint: 0.8 });   // 机箱坐在屋面上
+    k.cyl('steel_dark', 0.5, 0.12, x, ROOF_Y + 1.15, z, { seg: 14, tint: 0.6 });       // 顶上的风口
   }
-  k.cyl('steel_galv', 0.16, 1.8, 10, H + 0.9, -7, { seg: 10, tint: 0.7 });
+  k.cyl('steel_galv', 0.16, 1.8, 10, ROOF_Y + 0.88, -7, { seg: 10, tint: 0.7 });
 
   return k.finish({ size: [W, H, D], boxes: [{ min: [-x1 - 0.05, 0, -z1 - 0.05], max: [x1 + 0.05, H + 0.2, z1 + 0.05], surface: 'metal' }] });
 }
