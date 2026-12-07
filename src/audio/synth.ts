@@ -1,13 +1,18 @@
 import { mulberry32, type Rng } from '../core/math';
 
-// 离线合成：把一段声音直接"算"成一串数字（采样），之后像放录音一样反复播放。
+// 离线合成：把一段声音直接"算"成一串数字（采样），之后像放录音一样反复播放。游戏里没有任何音频文件，所有声音都是这么来的。
 //
-// audio.ts 里原有的音效是现场搭的：一个振荡器或一段噪声，接一个滤波器，再接一个音量包络，响完就扔。
-// 短促、简单的声音那样做最省事。但下面这几样不行：
-//   · 混响的"脉冲响应"——它本来就必须是一段现成的采样（见 irShed / irOutdoor）；
-//   · 要无缝循环的声音（屋里的雨声、旋翼声）；
-//   · 由十几个成分叠起来的声音（枪声在屋里的尾音、踩铁板的"哐"）——每响一次都现搭十几个节点太浪费。
-// 所以这里放一套最小的工具（噪声、滤波、包络、几种基本的"发声体"），再用它们按配方拼出各个声音。
+// 为什么不在要出声的那一刻用振荡器、滤波器节点现场搭：
+//   · 混响的"脉冲响应"本来就必须是一段现成的采样（见 irShed / irOutdoor）；
+//   · 要无缝循环的声音（雨、风、海浪、旋翼）得提前把接缝处理好；
+//   · 一声枪响由十来个成分叠成 —— 每开一枪都现搭十几个节点，交火时一秒就是上百个，纯属浪费。
+// 所以这里放一套最小的工具（噪声、滤波、包络、几种基本的"发声体"），各个配方文件再用它们拼出具体的声音：
+//   本文件          混响、枪声尾音、屋里的雨、雷、脚步、敌人的持续音
+//   weaponsfx.ts    枪声、换弹、弹壳
+//   sfx.ts          玩家身上的声音、弹着、爆炸、界面提示
+//   enemysfx.ts     敌人的开火、预警、警觉、死亡
+//   ambience.ts     雨、风、海浪、中继柜的嗡嗡声、远处零星的环境声
+//   music.ts        垫在底下的音乐和几段提示乐句
 // 配方里的数字（频率、时长、各成分的比例）照参考。
 //
 // 约定：一段声音就是一个 Float32Array，每个数在 −1…1 之间；sr 是采样率（每秒多少个数）。
@@ -61,8 +66,8 @@ export function filter(buf: Float32Array, kind: FilterKind, freq: number | ((pro
   return buf;
 }
 
-/** 从 f0 滑到 f1 的频率曲线（给 filter 的 freq 用）。k < 1 时前面滑得快、后面慢。 */
-export const sweep = (f0: number, f1: number, k: number) => (progress: number) => f0 * Math.pow(f1 / f0, Math.pow(progress, k));
+/** 从 f0 滑到 f1 的频率曲线（给 filter 的 freq 用）。k < 1 时前面滑得快、后面慢；不写就是匀速（按音高算）。 */
+export const sweep = (f0: number, f1: number, k = 1) => (progress: number) => f0 * Math.pow(f1 / f0, Math.pow(progress, k));
 
 /**
  * 音量包络：声音响起来再消失的轮廓。decay 是衰减的快慢（每过 decay 秒音量降到原来的 37%），
@@ -89,7 +94,7 @@ export function mix(dst: Float32Array, src: Float32Array, at: number, gain: numb
 }
 
 /** 开头和结尾各做一小段淡入淡出，免得一段声音"咔"地开始、"咔"地结束。 */
-function fadeEdges(buf: Float32Array, sr: number, fadeIn = 0.0003, fadeOut = 0.012) {
+export function fadeEdges(buf: Float32Array, sr: number, fadeIn = 0.0003, fadeOut = 0.012) {
   const a = Math.min(buf.length >> 1, Math.round(fadeIn * sr)), b = Math.min(buf.length >> 1, Math.round(fadeOut * sr));
   for (let i = 0; i < a; i++) buf[i] *= i / a;
   for (let i = 0; i < b; i++) { const k = i / b; buf[buf.length - 1 - i] *= k * k; }
@@ -130,16 +135,114 @@ export function thump(sr: number, seconds: number, f0: number, f1: number, pitch
 /**
  * 一组各自衰减的正弦波（"模态"）：敲一下铁板，它会同时发出好几个互不成整数倍的音，各自慢慢消失 —— 那就是"哐"的音色。
  * partials 的每一项是 [频率, 衰减时间, 音量]。频率之间不成整数倍，听起来才是金属而不是乐器。
+ * 给了 rng 的话每个音从随机的相位开始（更像真实的敲击）；不给就都从零开始（音乐里的钟声用：起音干净）。
  */
-export function modes(sr: number, seconds: number, partials: [number, number, number][], rng: Rng) {
+export function modes(sr: number, seconds: number, partials: [number, number, number][], rng?: Rng) {
   const buf = silence(sr, seconds);
   for (const [freq, decay, gain] of partials) {
     if (freq > sr * 0.46) continue;                               // 高过采样率一半的频率没法表示，硬算会变成别的音
-    const step = (2 * Math.PI * freq) / sr, phase = rng() * 2 * Math.PI, fall = Math.exp(-1 / (decay * sr));
+    const step = (2 * Math.PI * freq) / sr, phase = rng ? rng() * 2 * Math.PI : 0, fall = Math.exp(-1 / (decay * sr));
     for (let i = 0, a = gain; i < buf.length && a > 1e-5; i++, a *= fall) buf[i] += Math.sin(step * i + phase) * a;
   }
   return fadeEdges(buf, sr, 0.0004, 0);
 }
+
+/**
+ * 滑音：一个音高从 f0 滑到 f1 的正弦波（按音高匀速滑）。水滴的"咕嘟"、伺服电机的"吱"都是它。
+ * shaped = true 时音量按半个正弦起伏（从零涨起来再落回零），所以它自己就没有"咔"的边。
+ */
+export function chirp(sr: number, seconds: number, f0: number, f1: number, shaped = true) {
+  const buf = silence(sr, seconds), n = buf.length;
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const k = i / n;
+    phase += (2 * Math.PI * f0 * Math.pow(f1 / f0, k)) / sr;
+    buf[i] = Math.sin(phase) * (shaped ? Math.sin(Math.PI * k) : 1);
+  }
+  return buf;
+}
+
+/**
+ * 一把零碎的"咔哒"：在 seconds 秒里撒 count 个一两毫秒长的噪声粒。碎渣落地、零件散落、电火花都是它。
+ *   from      最早从第几秒开始撒
+ *   fall      越大越往前挤（1 = 均匀；1.8 = 大多数挤在开头，后面越来越稀）
+ *   ampFall   给了的话，越晚的粒越轻（每过这么多秒轻到 37%）
+ *   minLen / maxLen   每一粒的长短（秒）
+ * 最后可以整体再滤一遍（hp / lp / bp）。
+ */
+export function clicks(sr: number, rng: Rng, seconds: number, count: number, o: { from?: number; fall?: number; ampFall?: number; minLen?: number; maxLen?: number; hp?: number; lp?: number; bp?: number; q?: number } = {}) {
+  const buf = silence(sr, seconds), from = o.from ?? 0;
+  for (let c = 0; c < count; c++) {
+    const at = from + (seconds - from - 0.02) * Math.pow(rng(), o.fall ?? 1), start = Math.round(at * sr);
+    const len = Math.max(1, Math.round(range(rng, o.minLen ?? 0.001, o.maxLen ?? 0.004) * sr));
+    const amp = range(rng, 0.2, 1) * (o.ampFall ? Math.exp(-at / o.ampFall) : 1);
+    for (let i = 0; i < len && start + i < buf.length; i++) buf[start + i] += (rng() * 2 - 1) * amp * Math.exp((-4 * i) / len);
+  }
+  if (o.hp) filter(buf, 'hp', o.hp, 0.707, sr);
+  if (o.lp) filter(buf, 'lp', o.lp, 0.707, sr);
+  if (o.bp) filter(buf, 'bp', o.bp, o.q ?? 1, sr);
+  return buf;
+}
+
+/** a…b 之间的一个随机数。 */
+export const range = (rng: Rng, a: number, b: number) => a + (b - a) * rng();
+/** MIDI 音符号换成频率：69 号是标准音 A（440 赫兹），每高 12 号翻一倍（高八度）。音乐那几段用。 */
+export const midi = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
+/** 整段乘一个系数（就地）。 */
+export function scale(buf: Float32Array, k: number) { for (let i = 0; i < buf.length; i++) buf[i] *= k; return buf; }
+
+/**
+ * 软削波（就地）：把波形送进 tanh —— 小的数几乎原样通过，大的数被"压扁"在 ±1 以内。
+ * 效果是声音变"粗"、变"满"（枪声、爆炸都靠它），而且不会有超出范围的尖峰。drive 越大压得越狠。
+ * 除以 tanh(drive) 是为了让原来等于 1 的地方压完还是 1。
+ */
+export function saturate(buf: Float32Array, drive: number) {
+  const k = 1 / Math.tanh(drive);
+  for (let i = 0; i < buf.length; i++) buf[i] = Math.tanh(buf[i] * drive) * k;
+  return buf;
+}
+
+/** 把几段声音按各自的音量叠成一段新的，长度 length 个采样。parts 的每一项是 [声音, 音量]。 */
+export function layer(length: number, ...parts: [Float32Array, number][]) {
+  const out = new Float32Array(length);
+  for (const [src, gain] of parts) for (let i = 0, n = Math.min(length, src.length); i < n; i++) out[i] += src[i] * gain;
+  return out;
+}
+
+/** 和 mix 一样把 src 叠到 dst 上，但写到结尾会绕回开头接着写 —— 循环的声音用：一个跨过接缝的音符不会被切断。 */
+export function mixWrap(dst: Float32Array, src: Float32Array, at: number, gain: number, sr: number) {
+  const n = dst.length;
+  let p = Math.round(at * sr) % n;
+  if (p < 0) p += n;
+  for (let i = 0; i < src.length; i++) { dst[p] += src[i] * gain; if (++p >= n) p = 0; }
+  return dst;
+}
+
+/**
+ * 把一段比 length 长一点的声音做成能无缝循环的 length 个采样：
+ * 多出来的那一截（本该接在结尾之后的内容）渐渐淡出，同时叠在渐渐淡入的开头上。
+ * 这样放到结尾再跳回开头时，听到的正好是"结尾之后本来该有的内容"过渡到开头，没有接缝。
+ * 淡入淡出用正弦 / 余弦一对（两者的平方和恒为 1）：对噪声这类互不相关的声音，过渡段的响度才不会凹下去。
+ */
+export function loopFade(buf: Float32Array, length: number) {
+  const extra = buf.length - length, out = new Float32Array(length);
+  out.set(buf.subarray(0, length));
+  for (let i = 0; i < extra; i++) {
+    const k = ((i + 0.5) / extra) * (Math.PI / 2);
+    out[i] = buf[i] * Math.sin(k) + buf[length + i] * Math.cos(k);
+  }
+  return out;
+}
+
+/** 一段能无缝循环的滤过的噪声：先多算 extra 秒，交给 shape 去滤波，再用 loopFade 把多出来的一截折回开头。 */
+export function loopNoise(sr: number, seconds: number, rng: Rng, shape: (buf: Float32Array) => void, extra = 0.4) {
+  const buf = whiteNoise(sr, seconds + extra, rng);
+  shape(buf);
+  return loopFade(buf, Math.round(sr * seconds));
+}
+
+/** 整数个周期：循环的声音里每个成分都得在结尾正好转完整数圈，不然接缝处会"咔"一下。把频率挪到最近的"刚好转整数圈"的值上。 */
+export const whole = (freq: number, seconds: number) => Math.round(freq * seconds) / seconds;
 
 // ---------------------------------------------------------------------------
 // 配方
@@ -322,9 +425,6 @@ export function stepWood(sr: number, seed: number, variant: number) {
   mix(out, noiseBurst(sr, rng, 0.05, 0.012, { bp: 1900, q: 1.2, attack: 0.002 }), 0.008, 0.14, sr);
   return normalize([fadeEdges(out, sr)], 0.48)[0];
 }
-
-/** 整数个周期：循环的声音里每个成分都得在结尾正好转完整数圈，不然接缝处会"咔"一下。把频率挪到最近的"刚好转整数圈"的值上。 */
-const whole = (freq: number, seconds: number) => Math.round(freq * seconds) / seconds;
 
 /**
  * 无人机的旋翼声（2 秒，循环）。四只旋翼各有一个略微不同的音高（184~258 赫兹），每个带几层泛音、音量各自缓慢起伏，
