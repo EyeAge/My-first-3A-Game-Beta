@@ -5,6 +5,35 @@ import { mulberry32 } from '../core/math';
 // 各用一个实例化网格：同一个模型画很多份，每份有自己的位置、朝向、大小（碎片还有自己的颜色），一次绘制调用画完。
 
 const GRAVITY = 9.81;
+/** 屋里的碎片和弹壳，"天空照出来的那部分光"只留这么多。和屋里的弹孔贴花用的是同一个数（decals.ts 的 INDOOR_SKY，那里说了它是怎么量出来的）。 */
+const INDOOR_SKY = 0.45;
+
+/**
+ * 碎片和弹壳的材质：普通的标准材质，外加"每一块自己的天空光倍数"（实例属性 aSky）。
+ *
+ * 阴影里的东西还看得见，靠的是整片天空照下来的环境光。屋里看不到天 —— 场景里别的东西是整个材质换一张"屋里的环境贴图"，
+ * 但碎片和弹壳是一个网格画所有的块（屋里屋外的混在一起），没法按块换贴图。所以退一步：屋里的那几块，把环境光按一个固定的倍数压暗。
+ * 太阳和灯的直接照明不动。
+ */
+function solidMaterial(params: THREE.MeshStandardMaterialParameters) {
+  const mat = new THREE.MeshStandardMaterial(params);
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSky;\nvarying float vSky;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSky = aSky;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vSky;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= vSky; reflectedLight.indirectSpecular *= vSky;');
+  };
+  mat.customProgramCacheKey = () => 'fx-solid-sky';
+  return mat;
+}
+/** 给实例化网格的几何体挂上 aSky 属性（每个实例一个数，初值 1 = 屋外）。 */
+function skyAttribute(geo: THREE.BufferGeometry, capacity: number) {
+  const attr = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aSky', attr);
+  return attr;
+}
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _dq = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _axis = new THREE.Vector3(), _col = new THREE.Color();
 
 /**
@@ -36,12 +65,17 @@ interface Chunk { x: number; y: number; z: number; vx: number; vy: number; vz: n
 /** 碎片池：子弹崩下来的碎屑、爆炸炸飞的零件。满了就覆盖最旧的。 */
 export class DebrisPool {
   readonly mesh: THREE.InstancedMesh;
+  /** 室内范围：在这个盒子里抛出来的碎片，天空的环境光打折（见 solidMaterial）。 */
+  interior: THREE.Box3 | null = null;
+  private sky: THREE.InstancedBufferAttribute;
   private items: Chunk[];
   private cursor = 0;
 
   constructor(private capacity = 256) {
     // 粗糙、几乎不带金属感：大多数碎片是水泥渣、木屑、漆皮。颜色每块自己带
-    this.mesh = new THREE.InstancedMesh(chunkGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 }), capacity);
+    const geo = chunkGeometry();
+    this.sky = skyAttribute(geo, capacity);
+    this.mesh = new THREE.InstancedMesh(geo, solidMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 }), capacity);
     this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
     this.items = Array.from({ length: capacity }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, ax: 1, ay: 0, az: 0, angle: 0, spin: 0, life: 0, floor: 0, resting: false, hot: 0 }));
     this.clear();
@@ -65,6 +99,8 @@ export class DebrisPool {
     _axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     c.ax = _axis.x; c.ay = _axis.y; c.az = _axis.z; c.angle = Math.random() * 6.28; c.spin = (Math.random() - 0.5) * 50;
     this.mesh.setColorAt(i, _col.setRGB(r, g, b)); this.mesh.instanceColor!.needsUpdate = true;
+    // 按抛出的那一刻在不在屋里定：碎片飞不远，落地以后基本还在同一边
+    this.sky.setX(i, this.interior?.containsPoint(_p.set(x, y, z)) ? INDOOR_SKY : 1); this.sky.needsUpdate = true;
     this.mesh.count = Math.max(this.mesh.count, i + 1); this.mesh.visible = true;
   }
 
@@ -108,12 +144,17 @@ interface Shell { x: number; y: number; z: number; vx: number; vy: number; vz: n
 /** 弹壳池：抛出来、翻着跟头落地、弹几下、侧躺着停住，过几秒缩小消失。 */
 export class ShellPool {
   readonly mesh: THREE.InstancedMesh;
+  /** 室内范围：在这个盒子里抛出来的弹壳，天空的环境光打折（见 solidMaterial）。黄铜几乎全靠反射环境才看得见，屋里不打折会亮得像在发光。 */
+  interior: THREE.Box3 | null = null;
+  private sky: THREE.InstancedBufferAttribute;
   private items: Shell[];
   private cursor = 0;
 
   /** floorAt(x, y, z) 返回这个位置正下方的地面高度；onBounce 在头两次落地时被调用（给音效留的口子）。 */
   constructor(private floorAt: (x: number, y: number, z: number) => number, private capacity = 60, public onBounce: ((x: number, y: number, z: number) => void) | null = null) {
-    this.mesh = new THREE.InstancedMesh(shellGeometry(), new THREE.MeshStandardMaterial({ color: 0xb08d3c, roughness: 0.3, metalness: 1 }), capacity);
+    const geo = shellGeometry();
+    this.sky = skyAttribute(geo, capacity);
+    this.mesh = new THREE.InstancedMesh(geo, solidMaterial({ color: 0xb08d3c, roughness: 0.3, metalness: 1 }), capacity);
     this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
     this.items = Array.from({ length: capacity }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: new THREE.Quaternion(), floor: 0, bounces: 0, flying: 0, rest: 0, live: false }));
     this.clear();
@@ -131,6 +172,7 @@ export class ShellPool {
     s.wx = (Math.random() - 0.5) * 40; s.wy = (Math.random() - 0.5) * 20; s.wz = (Math.random() - 0.5) * 40;   // 翻滚的角速度（弧度/秒）
     s.q.setFromAxisAngle(_axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), Math.random() * 6.28);
     s.floor = this.floorAt(x, y + 0.25, z) + 0.0065;                    // 0.0065 ≈ 弹壳的半径：侧躺时中轴离地这么高
+    this.sky.setX(i, this.interior?.containsPoint(_p.set(x, y, z)) ? INDOOR_SKY : 1); this.sky.needsUpdate = true;
     this.mesh.count = Math.max(this.mesh.count, i + 1); this.mesh.visible = true;
   }
 

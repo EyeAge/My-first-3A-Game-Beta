@@ -106,8 +106,9 @@ export class Effects {
   /**
    * 告诉特效"哪里算屋里"（车间的范围盒）。屋里的烟和尘看不到天，不该被整片天空照成蓝灰色：盒子里的粒子改用屋里的环境光（偏暗、偏暖）。
    * 判断是按粒子当时的位置做的，所以从门里飘出去的烟会自己变回屋外的颜色。
+   * 碎片和弹壳也一样，只是它们按"抛出来的那一刻在不在屋里"定，之后不再变（见 fxsolids.ts）。
    */
-  setInterior(box: THREE.Box3 | null) { this.litDraw.setRoom(box); }
+  setInterior(box: THREE.Box3 | null) { this.litDraw.setRoom(box); this.debrisPool.interior = box; this.shells.interior = box; }
   stats() { return { lit: this.lit.count, additive: this.glowDraw.count, litMax: LIT_MAX, additiveMax: ADD_MAX, drawCalls: +this.litDraw.mesh.visible + +this.glowDraw.mesh.visible + +this.debrisPool.mesh.visible + +this.shells.mesh.visible }; }
   clear() {
     this.lit.clear(); this.glow.clear(); this.tracers.clear(); this.debrisPool.clear(); this.shells.clear();
