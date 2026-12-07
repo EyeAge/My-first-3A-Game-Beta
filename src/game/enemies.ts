@@ -1826,7 +1826,8 @@ export class Enemies {
         // 擦身而过（离玩家头部 3.2 米以内、而且已经开始远离）：响一声呼啸
         if (!b.whizzed) {
           const hx = px - b.x, hy = py1 - b.y, hz = pz - b.z;
-          if (hx * b.dx + hy * b.dy + hz * b.dz < 0 && Math.hypot(hx, hy, hz) < 3.2) { b.whizzed = true; audio.whiz(this.spatial(_a.set(b.x, b.y, b.z))[1]); }
+          const miss = Math.hypot(hx, hy, hz);
+          if (hx * b.dx + hy * b.dy + hz * b.dz < 0 && miss < 3.2) { b.whizzed = true; audio.whiz(this.spatial(_a.set(b.x, b.y, b.z))[1], miss); }
         }
       }
       if (b.live) {

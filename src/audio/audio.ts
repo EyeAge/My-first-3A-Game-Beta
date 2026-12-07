@@ -628,8 +628,8 @@ export class GameAudio {
   hit(weak: boolean, vol: number, pan: number) {
     if (this.spaced('hit', 0.022)) this.play('impactEnemy', { gain: (weak ? 1 : 0.85) * Math.max(0.3, falloff(5, 0.6, distanceOf(vol))), pan, rate: weak ? 1.25 : 1 });
   }
-  /** 敌方弹丸贴着身边飞过。 */
-  whiz(pan: number) { if (this.spaced('whiz', 0.09)) this.play('whiz', { gain: 0.8, pan, jitter: 0.1 }); }
+  /** 敌方弹丸贴着身边飞过。miss 是它离脑袋最近时有多远（米）：擦着耳朵过去的最响，三米开外的只剩三成。 */
+  whiz(pan: number, miss = 1) { if (this.spaced('whiz', 0.09)) this.play('whiz', { gain: clamp(1.15 - miss / 3.5, 0.3, 1), pan, jitter: 0.1 }); }
   /**
    * 爆炸。size 是规模（1 = 一架无人机坠地）：越大越响、音调越低。
    * 离得近（15 米以内）会把耳朵震"闷"（5 米内闷到 0.8），音乐也被压到四成给它让路。
