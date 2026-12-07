@@ -319,9 +319,10 @@ ${slopeOf(CHOP, 'slopeChop')}
  * 返回的 update(t) 每帧调一次，浪才会动。
  */
 export function createSea(quayX: number) {
-  // ---- 网格：近处密（0.75–1 米一格，才推得出浪的形状），越远越稀，一直铺到 900 米外。一共三万多个三角形 ----
-  const xs = gridSteps(quayX + 0.4, 900, 0.75, 1.075, 120);
-  const side = gridSteps(QUAY_HALF_LENGTH + 4, 900, 1, 1.085, 120);
+  // ---- 网格：近处密（0.75–1 米一格，才推得出浪的形状），越远越稀（每一格比前一格大一成），一直铺到 900 米外。
+  // 一共不到三万个三角形。海面不参与"在不在镜头里"的判断（见下面），这些三角形每帧都要过一遍顶点着色器，所以远处不能铺得太密
+  const xs = gridSteps(quayX + 0.4, 900, 0.75, 1.1, 120);
+  const side = gridSteps(QUAY_HALF_LENGTH + 4, 900, 1, 1.12, 120);
   const zs = [...side.map((z) => -z).reverse(), ...gridSteps(-QUAY_HALF_LENGTH - 3, QUAY_HALF_LENGTH + 3, 1, 1, 1), ...side];
   const position: number[] = [], index: number[] = [];
   for (const z of zs) for (const x of xs) position.push(x, SEA_Y, z);
