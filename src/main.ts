@@ -83,6 +83,7 @@ async function boot() {
   const ui = new UI(document.getElementById('ui')!, settings, input, auto);
   const mission = new Mission(port, enemies, ui, audio, weapon, player);
   enemies.onPlayerHit = (dmg, from) => { if (!player.alive) return; player.takeDamage(dmg, from, mission.time); audio.hurt(); input.rumble(0.8, 0.5, 160); };
+  player.onHit = (from) => ui.hitFrom(from.x, from.z);   // 每挨一下，HUD 上亮一道指向伤害来源的弧
 
   // 反射画面里不需要的东西：地面自己、雨（雨丝和地上的小水花都在 rain.group 里）、第一人称枪模、贴花，
   // 车间里面的东西（会反光的湿地面都在屋外，屋里的东西照不进去），
@@ -180,20 +181,25 @@ async function boot() {
   // 闪电：隔半分钟到一分钟，云层里亮一下。它不是一盏灯——只是云自己发亮，再让空气整体亮一瞬
   const bolt = { wait: 22 + Math.random() * 25, t: 9, power: 0, value: 0 };
   const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), bufSize = new THREE.Vector2();
-  const markers: Marker[] = Array.from({ length: 4 }, () => ({ label: '', x: 0, y: 0, dist: 0, on: false, edge: false }));
-  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 120, reloadP: 0, spread: 0, ads: 0, hitMarker: 0, hitWeak: false, objective: '', cut: 0, prompt: null, damageAngle: 0, damageFlash: 0, markers, sprinting: false };
+  const markers: Marker[] = Array.from({ length: 4 }, () => ({ label: '', x: 0, y: 0, dist: 0, on: false, edge: false, dim: false }));
+  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 120, reloadP: 0, spread: 0, ads: 0, hitSeq: 0, hitKind: 'hit', objective: '', cut: 0, prompt: null, damageFlash: 0, markers, sprinting: false, fov: settings.fov, viewH: 720, px: 0, pz: 0, yaw: 0 };
 
   const placeMarker = (m: Marker, wx: number, wy: number, wz: number, label: string, on: boolean) => {
     m.on = on; if (!on) return;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     tmp.set(wx, wy, wz);
     m.dist = tmp.distanceTo(camera.position);
+    // 走到跟前（3 米内）就不用再指了：这时标记只会挡住要看的东西
+    if (Math.hypot(wx - camera.position.x, wz - camera.position.z) < 3) { m.on = false; return; }
     tmp.project(camera);
     const behind = tmp.z > 1;
     let x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * H;
     if (behind) { x = W - x; y = H - 70; }
-    const cx = clamp(x, 44, W - 44), cy = clamp(y, 84, H - 120);
+    // 夹在画面以内。上边留得多一些：左上角是任务目标、正上方是罗盘，标记连同它头顶的名字不能压在那上面
+    const cx = clamp(x, 44, W - 44), cy = clamp(y, 124, H - 120);
     m.edge = behind || cx !== x || cy !== y;
+    // 正好落在准星附近的，画淡一些，别挡着瞄准
+    m.dim = !m.edge && Math.hypot((cx - W / 2) / (W / 2), ((cy - H / 2) / (H / 2)) * 0.6) < 0.16;
     m.x = cx; m.y = cy; m.label = label;
   };
 
@@ -290,11 +296,10 @@ async function boot() {
       camera.getWorldDirection(fwd);
       frame.heading = (Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI;
       frame.hp = player.hp; frame.ammo = weapon.ammo; frame.reserve = weapon.reserve; frame.reloadP = weapon.reloadProgress;
-      frame.spread = weapon.spread; frame.ads = weapon.ads; frame.hitMarker = weapon.hitMarker; frame.hitWeak = weapon.hitWeak;
+      frame.spread = weapon.spread; frame.ads = weapon.ads; frame.hitSeq = weapon.hitSeq; frame.hitKind = weapon.hitKind;
       frame.objective = mission.objective; frame.cut = mission.cut; frame.prompt = mission.prompt; frame.sprinting = player.sprinting;
       frame.damageFlash = player.damageFlash;
-      const bearing = Math.atan2(player.damageFrom.x - player.pos.x, -(player.damageFrom.z - player.pos.z));
-      frame.damageAngle = bearing - (frame.heading * Math.PI) / 180;
+      frame.fov = camera.fov; frame.viewH = canvas.clientHeight; frame.px = player.pos.x; frame.pz = player.pos.z; frame.yaw = player.yaw;
       port.relays.forEach((r, i) => placeMarker(markers[i], r.pos.x, 3.2, r.pos.z, `中继 ${r.short}`, !r.cut));
       placeMarker(markers[3], port.evacPos.x, 2.4, port.evacPos.z, '撤离艇', mission.cut >= 3);
       ui.update(dt, frame);

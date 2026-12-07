@@ -4,12 +4,17 @@ import { QUALITY_LABEL, type Quality, type Settings } from '../core/settings';
 // HUD 和菜单都是普通的 DOM 元素，盖在 WebGL 画布上面。
 // 文字、按钮这类东西用 HTML/CSS 做，比在 3D 里画省事得多，也更清晰。
 
-export interface Marker { label: string; x: number; y: number; dist: number; on: boolean; edge: boolean }
+/** 一个目标标记（中继、撤离艇）在屏幕上的位置。edge = 目标在画面外，标记被夹在了屏幕边上；dim = 标记正好压在准星附近，画淡一些免得挡住瞄准。 */
+export interface Marker { label: string; x: number; y: number; dist: number; on: boolean; edge: boolean; dim: boolean }
 export interface HudFrame {
   heading: number; hp: number; ammo: number; reserve: number; reloadP: number; spread: number; ads: number;
-  hitMarker: number; hitWeak: boolean; objective: string; cut: number;
+  /** 命中标记：hitSeq 每打中一次敌人加一（HUD 看到它变了就重播一次），hitKind 是这一次的种类。 */
+  hitSeq: number; hitKind: 'hit' | 'weak' | 'kill';
+  objective: string; cut: number;
   prompt: { text: string; progress: number } | null;
-  damageAngle: number; damageFlash: number; markers: Marker[]; sprinting: boolean;
+  damageFlash: number; markers: Marker[]; sprinting: boolean;
+  /** 算准星张多开、受击方向弧指向哪要用的：镜头的竖直视野（度）、画面高度（像素）、玩家的位置和朝向。 */
+  fov: number; viewH: number; px: number; pz: number; yaw: number;
 }
 export interface ResultData { time: number; accuracy: number; kills: number; retries: number; cut: number; rating: string }
 export type Screen = 'main' | 'pause' | 'dead' | 'win' | null;
@@ -24,6 +29,10 @@ export class UI {
   private root: HTMLElement;
   private el: Record<string, HTMLElement> = {};
   private markerEls: HTMLElement[] = [];
+  /** 受击方向弧，4 道轮着用：el 是它的元素，life 是还剩多少秒，(x, z) 是打你的那个东西在哪。 */
+  private arcs: { el: HTMLElement; life: number; x: number; z: number }[] = [];
+  /** 右上角的击毁 / 断开提示：每条活 4.2 秒，最后 0.6 秒淡出。 */
+  private feedItems: { el: HTMLElement; life: number }[] = [];
   private radioT = 0; private hintT = 0; private locT = 0;
   private screen: Screen = null;
   private last: Record<string, string | number> = {};
@@ -42,8 +51,8 @@ export class UI {
       <div class="ammo"><div class="n"><b data-f="ammo">30</b><span data-f="reserve">120</span></div><div class="w">M4A1 卡宾枪</div><div class="msg" data-f="ammomsg"></div></div>
       <div class="cross" data-f="cross"><i></i><i></i><i></i><i></i><u></u></div>
       <div class="hitmark" data-f="hitmark"><i></i><i></i><i></i><i></i></div>
-      <div class="dmgdir" data-f="dmgdir"><i></i></div>
-      <div class="prompt" data-f="prompt"><kbd>E</kbd><span data-f="prompttxt"></span><div class="bar"><i data-f="promptbar"></i></div></div>
+      <div class="arcs" data-f="arcs"></div>
+      <div class="prompt" data-f="prompt"><kbd data-f="promptkey">E</kbd><span data-f="prompttxt"></span><div class="bar"><i data-f="promptbar"></i></div></div>
       <div class="radio" data-f="radio"><div class="who">指挥中心</div><div class="txt" data-f="radiotxt"></div></div>
       <div class="feed" data-f="feed"></div>
       <div class="hint" data-f="hint"></div>
@@ -144,6 +153,10 @@ export class UI {
       const m = document.createElement('div');
       m.className = 'marker'; m.innerHTML = '<i></i><b></b><span></span>';
       this.el.markers.appendChild(m); this.markerEls.push(m);
+      // 受击方向弧：一个以准星为圆心的大方框，里面用 SVG 画顶上的一段圆弧和一个朝外的小尖角；整个框转到伤害来的方向
+      const a = document.createElement('div');
+      a.className = 'arc'; a.innerHTML = '<svg viewBox="-100 -100 200 200"><path d="M -38 -84 A 92 92 0 0 1 38 -84"/><path class="tip" d="M -7 -97 L 0 -106 L 7 -97"/></svg>';
+      this.el.arcs.appendChild(a); this.arcs.push({ el: a, life: 0, x: 0, z: 0 });
     }
     this.setupTouch();
   }
@@ -182,15 +195,29 @@ export class UI {
   radio(text: string, dur = 6.5) { this.el.radiotxt.textContent = text; this.el.radio.classList.add('on'); this.radioT = dur; }
   hint(text: string, dur = 3) { this.el.hint.textContent = text; this.el.hint.classList.add('on'); this.hintT = dur; }
   locCard() { this.el.loc.classList.add('on'); this.locT = 5; }
-  feed(text: string, strong = false) {
-    const d = document.createElement('div');
-    d.textContent = text; if (strong) d.className = 'strong';
+  /**
+   * 右上角加一条提示："<名字> 已摧毁"，后面可以再跟一个醒目的小标签（比如"弱点命中"）。最多同时 4 条，每条 4.2 秒。
+   * 寿命在 update 里按游戏时间扣（不是用浏览器的定时器）：暂停时提示不会自己偷偷消失。
+   */
+  feed(name: string, text: string, tag = '') {
+    const d = document.createElement('div'), b = document.createElement('b');
+    b.textContent = name; d.append(b, ' ' + text);
+    if (tag) { const em = document.createElement('em'); em.textContent = tag; d.append(em); }
     this.el.feed.prepend(d);
-    while (this.el.feed.children.length > 5) this.el.feed.lastElementChild!.remove();
-    setTimeout(() => d.classList.add('out'), 2600);
-    setTimeout(() => d.remove(), 3200);
+    this.feedItems.push({ el: d, life: 4.2 });
+    while (this.feedItems.length > 4) this.feedItems.shift()!.el.remove();
   }
-  resetHud() { this.el.feed.innerHTML = ''; this.el.radio.classList.remove('on'); this.el.hint.classList.remove('on'); this.radioT = this.hintT = 0; }
+  /** 玩家挨了一下，伤害来自世界里的 (x, z)：点亮一道方向弧，1.5 秒。四道都亮着就顶掉最快要灭的那道 —— 所以被几个方向同时打，能同时看到几个方向。 */
+  hitFrom(x: number, z: number) {
+    let pick = this.arcs[0];
+    for (const a of this.arcs) if (a.life < pick.life) pick = a;
+    pick.x = x; pick.z = z; pick.life = 1.5;
+  }
+  resetHud() {
+    this.el.feed.innerHTML = ''; this.feedItems.length = 0;
+    for (const a of this.arcs) { a.life = 0; a.el.style.opacity = '0'; }
+    this.el.radio.classList.remove('on'); this.el.hint.classList.remove('on'); this.radioT = this.hintT = 0;
+  }
 
   /** 只在值真的变了的时候才写 DOM，避免每帧触发浏览器重排。 */
   private set(key: string, value: string | number) {
@@ -220,19 +247,43 @@ export class UI {
       this.root.querySelectorAll('.relays i').forEach((e, i) => e.classList.toggle('done', i < f.cut));
     }
 
-    // 准星：四条短线，散布越大张得越开；开镜时淡出（改用红点瞄具）
-    const gap = 5 + f.spread * 520;
-    this.el.cross.style.setProperty('--gap', `${gap.toFixed(1)}px`);
-    this.el.cross.style.opacity = String(Math.max(0, 1 - f.ads * 1.6) * (f.sprinting ? 0.35 : 1));
-    this.el.hitmark.style.opacity = String(f.hitMarker);
-    if (this.set('weak', f.hitWeak ? 1 : 0)) this.el.hitmark.classList.toggle('weak', f.hitWeak);
+    // 准星：四条短线围出来的圈，就是此刻子弹会落进去的范围 —— 把散布的圆锥半角按当前视野换算成屏幕上的像素（半个画面高 × tan 散布 ÷ tan 半视野）。
+    // 所以站定了它收拢、跑起来或连射时它张开，玩家看准星就知道这一枪有多准。冲刺时再多张开 10 像素；开镜过半就收起来（改用瞄具的红点）
+    const spreadPx = (Math.tan(f.spread) / Math.tan((f.fov * Math.PI) / 360)) * (f.viewH / 2);
+    const gap = Math.round(Math.max(4, Math.min(70, spreadPx + 4 + (f.sprinting ? 10 : 0))) * 2) / 2;
+    if (this.set('gap', gap)) this.el.cross.style.setProperty('--gap', `${gap}px`);
+    if (this.set('crossOn', f.ads <= 0.6 ? 1 : 0)) this.el.cross.classList.toggle('off', f.ads > 0.6);
+    // 命中标记：每打中一次重播一段小动画 —— 先放大再缩回原样、然后淡出。普通命中是白色、放大到 1.15 倍、0.24 秒；
+    // 打中弱点是琥珀色、击毁是红色加粗，都放大到 1.5 倍，击毁的那一下停留得久一些（0.42 秒）
+    if (this.set('hitSeq', f.hitSeq) && f.hitSeq > 0) {
+      const big = f.hitKind === 'hit' ? 1.15 : 1.5, h = this.el.hitmark;
+      h.className = 'hitmark ' + f.hitKind;
+      h.animate([{ opacity: 1, transform: `scale(${big})` }, { opacity: 1, transform: 'scale(1)', offset: 0.35 }, { opacity: 0, transform: 'scale(0.92)' }], { duration: f.hitKind === 'kill' ? 420 : 240, easing: 'ease-out' });
+    }
     this.el.hurt.style.opacity = String(Math.min(1, f.damageFlash * 0.9 + Math.max(0, (35 - f.hp) / 35) * 0.7));
-    this.el.dmgdir.style.opacity = String(f.damageFlash);
-    if (f.damageFlash > 0) this.el.dmgdir.style.transform = `translate(-50%,-50%) rotate(${f.damageAngle.toFixed(2)}rad)`;
+    // 受击方向弧：每帧按"伤害来源相对玩家的方位 − 玩家朝向"重新转，所以玩家转身时弧会跟着滑到对的方向上；最后 0.6 秒淡出
+    for (const a of this.arcs) {
+      if (a.life <= 0) continue;
+      a.life -= dt;
+      a.el.style.opacity = String(Math.round(Math.min(1, Math.max(0, a.life / 0.6)) * 20) / 20);
+      a.el.style.transform = `translate(-50%,-50%) rotate(${Math.round(((Math.atan2(a.x - f.px, -(a.z - f.pz)) + f.yaw) * 180) / Math.PI)}deg)`;
+    }
+    for (let i = this.feedItems.length - 1; i >= 0; i--) {
+      const it = this.feedItems[i];
+      it.life -= dt;
+      if (it.life <= 0) { it.el.remove(); this.feedItems.splice(i, 1); } else if (it.life < 0.6) it.el.classList.add('out');
+    }
 
     const p = f.prompt;
     if (this.set('prompt', p ? p.text : '')) { this.el.prompt.classList.toggle('on', !!p); if (p) this.el.prompttxt.textContent = p.text; }
-    if (p) this.el.promptbar.style.width = `${(p.progress * 100).toFixed(0)}%`;
+    if (p) {
+      this.el.promptbar.style.width = `${(p.progress * 100).toFixed(0)}%`;
+      // 提示里的按键跟着玩家手里的设备变：触屏是"交互"按钮，手柄是 Y，键盘是 E
+      const key = this.input.touchMode ? '交互' : this.input.padActive ? 'Y' : 'E';
+      if (this.set('promptkey', key)) this.el.promptkey.textContent = key;
+    }
+    // 开镜过半就把目标标记收起来：瞄准的时候画面中间不该有东西挡着
+    if (this.set('marksOn', f.ads < 0.5 ? 1 : 0)) this.el.markers.classList.toggle('off', f.ads >= 0.5);
 
     for (let i = 0; i < this.markerEls.length; i++) {
       const m = this.markerEls[i], d = f.markers[i];
@@ -243,6 +294,7 @@ export class UI {
       const dist = `${Math.round(d.dist)} 米`;
       if (this.set('mkd' + i, dist)) (m.children[2] as HTMLElement).textContent = dist;
       if (this.set('mke' + i, d.edge ? 1 : 0)) m.classList.toggle('edge', d.edge);
+      if (this.set('mkm' + i, d.dim ? 1 : 0)) m.classList.toggle('dim', d.dim);
     }
   }
 

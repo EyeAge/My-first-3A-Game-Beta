@@ -18,6 +18,8 @@ const HIP = new THREE.Vector3(0.14, -0.13, -0.36), ADS = new THREE.Vector3(0, -S
 
 const HIP_ROT = new THREE.Vector3(0, 0.1, 0.05);
 export interface Stats { shots: number; hits: number; kills: number }
+/** 打中敌人的三种情况：普通命中、打中弱点、这一枪把它击毁了。HUD 的命中标记按它换样子。 */
+export type HitKind = 'hit' | 'weak' | 'kill';
 
 /** M4A1 卡宾枪：第一人称枪模、开火、换弹、近战。 */
 export class Weapon {
@@ -26,7 +28,8 @@ export class Weapon {
   reloading = 0;                        // 剩余换弹时间
   ads = 0;                              // 0 腰射 .. 1 开镜
   spread = 0;
-  hitMarker = 0; hitWeak = false;
+  /** 每打中一次敌人加一，hitKind 是这一次属于哪种。HUD 看到 hitSeq 变了就重新播一次命中标记。 */
+  hitSeq = 0; hitKind: HitKind = 'hit';
   private cooldown = 0; private meleeT = 0;
   private kickZ = 0; private kickR = 0; private bloom = 0;
   private swayX = 0; private swayY = 0;
@@ -61,14 +64,13 @@ export class Weapon {
     this.view.add(g);
   }
 
-  reset() { this.lightOn = false; this.torch.intensity = 0; this.ammo = MAG; this.reserve = RESERVE; this.reloading = 0; this.cooldown = 0; this.ads = 0; this.bloom = 0; this.hitMarker = 0; this.heat = 0; this.smokeLeft = 0; }
+  reset() { this.lightOn = false; this.torch.intensity = 0; this.ammo = MAG; this.reserve = RESERVE; this.reloading = 0; this.cooldown = 0; this.ads = 0; this.bloom = 0; this.heat = 0; this.smokeLeft = 0; }
   addReserve(n: number, cap = 180) { this.reserve = Math.min(cap, this.reserve + n); }
   get reloadProgress() { return this.reloading > 0 ? 1 - this.reloading / RELOAD : 0; }
 
   update(dt: number, t: number, input: Input, player: Player, colliders: Colliders, enemies: Enemies, world: World, stats: Stats, wantAds: boolean) {
     const { effects, decals, audio, camera } = world;
     this.cooldown -= dt; this.meleeT -= dt;
-    this.hitMarker = Math.max(0, this.hitMarker - dt * 4);
     this.ads = damp(this.ads, wantAds && this.reloading <= 0 && !player.sprinting ? 1 : 0, 14, dt);
     this.bloom = Math.max(0, this.bloom - dt * 2.2);
     const moveK = clamp(player.horizSpeed / 5, 0, 1.4);
@@ -93,7 +95,7 @@ export class Weapon {
       this.meleeT = 0.55; audio.melee();
       const o = player.eyePos, d = player.forward(_d);
       const h = enemies.raycast(o, d, 2.6);
-      if (h) { this.hitMarker = 1; this.hitWeak = false; audio.hit(); effects.sparks(_p.copy(o).addScaledVector(d, h.t), -d.x, 0.4, -d.z, 8); enemies.damage(h.enemy, 70, false); }
+      if (h) { audio.hit(); effects.sparks(_p.copy(o).addScaledVector(d, h.t), -d.x, 0.4, -d.z, 8); this.hitSeq++; this.hitKind = enemies.damage(h.enemy, 70, false) ? 'kill' : 'hit'; }
     }
 
     // ---- 开火
@@ -124,10 +126,11 @@ export class Weapon {
           player.vel.y + _r.y * 2 + _u.y * (1.6 + Math.random()), player.vel.z + _r.z * (2 + Math.random()) + _u.z * 1.8 + d.z * (Math.random() - 0.5));
         if (eh) {
           stats.hits++;
-          this.hitMarker = 1; this.hitWeak = eh.weak;
           if (eh.weak) audio.weak(); else audio.hit();
           effects.impact(_p, -d.x, -d.y, -d.z, 'enemy', d);     // 敌人身上没有现成的法线，就当被打的那一面正对着子弹
-          enemies.damage(eh.enemy, eh.weak ? DAMAGE_WEAK : DAMAGE, eh.weak);
+          // damage() 返回 true 表示这一枪把它击毁了：命中标记换成击毁的样式
+          const killed = enemies.damage(eh.enemy, eh.weak ? DAMAGE_WEAK : DAMAGE, eh.weak);
+          this.hitSeq++; this.hitKind = killed ? 'kill' : eh.weak ? 'weak' : 'hit';
         } else if (water) {
           effects.impact(_p, 0, 1, 0, 'water');
           const [vol, pan] = enemies.spatial(_p);

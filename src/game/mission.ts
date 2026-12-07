@@ -110,8 +110,7 @@ export class Mission {
     enemies.onKill = (e, weak) => {
       this.stats.kills++;
       this.weapon.addReserve(e.kind === 'guard' ? 20 : 8); // 击毁敌人回收一点弹药
-      if (weak) this.ui.feed('弱点命中', true);
-      this.ui.feed(`${KIND_NAME[e.kind]} 已摧毁`);
+      this.ui.feed(KIND_NAME[e.kind], '已摧毁', weak ? '弱点命中' : '');
     };
     // 第一次有敌人亲眼看见玩家、进入交战时，指挥中心提醒一句
     enemies.onAlert = (_e, noise) => {
@@ -275,7 +274,7 @@ export class Mission {
     this.cut++; this.hold = 0; this.holdRelay = null; this.cutting = false;
     this.player.addShake(0.18);                  // 柜门"砰"地弹开的那一下，镜头跟着一震（数值照参考）
     this.audio.relayDone();
-    this.ui.feed(`${r.name} 已断开`, true);
+    this.ui.feed(r.name, '已断开');
     this.weapon.addReserve(90, 180);
     this.radio(RADIO_CUT[this.cut - 1]);
     this.audio.alarm();

@@ -63,20 +63,26 @@ button, select, input { font: inherit; color: inherit; }
 .ammo .w { font-size: 11px; letter-spacing: .16em; color: var(--bone-dim); margin-top: 3px; }
 .ammo .msg { position: absolute; right: 0; bottom: 100%; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--signal); letter-spacing: .1em; white-space: nowrap; }
 
-.cross { position: absolute; left: 50%; top: 50%; --gap: 8px; }
+.cross { position: absolute; left: 50%; top: 50%; --gap: 8px; transition: opacity .1s; }
+.cross.off { opacity: 0; }
 .cross i { position: absolute; background: var(--bone); box-shadow: 0 0 2px #000; }
 .cross i:nth-child(1) { width: 2px; height: 8px; left: -1px; bottom: var(--gap); }
 .cross i:nth-child(2) { width: 2px; height: 8px; left: -1px; top: var(--gap); }
 .cross i:nth-child(3) { height: 2px; width: 8px; top: -1px; right: var(--gap); }
 .cross i:nth-child(4) { height: 2px; width: 8px; top: -1px; left: var(--gap); }
 .cross u { position: absolute; width: 2px; height: 2px; left: -1px; top: -1px; background: var(--bone); }
-.hitmark { position: absolute; left: 50%; top: 50%; opacity: 0; }
-.hitmark i { position: absolute; width: 11px; height: 2px; background: #fff; transform-origin: 0 50%; left: 0; top: -1px; }
+/* 命中标记：准星外面四条斜着的短线。元素本身没有大小、正好在画面中心，所以放大缩小（见 ui.ts 里的动画）是绕着准星进行的 */
+.hitmark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+.hitmark i { position: absolute; width: 11px; height: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); transform-origin: 0 50%; left: 0; top: -1px; }
 .hitmark i:nth-child(1) { transform: rotate(45deg) translateX(7px); } .hitmark i:nth-child(2) { transform: rotate(135deg) translateX(7px); }
 .hitmark i:nth-child(3) { transform: rotate(225deg) translateX(7px); } .hitmark i:nth-child(4) { transform: rotate(315deg) translateX(7px); }
-.hitmark.weak i { background: var(--alarm); height: 3px; }
-.dmgdir { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; opacity: 0; transform: translate(-50%, -50%); }
-.dmgdir i { position: absolute; left: 50%; top: 0; width: 70px; height: 9px; margin-left: -35px; border-radius: 50% 50% 0 0; background: var(--alarm); filter: blur(1.5px); }
+.hitmark.weak i { background: var(--signal); } .hitmark.kill i { background: var(--alarm); height: 3px; top: -1.5px; }
+/* 受击方向弧：以准星为圆心、直径占画面高度七成的一段红色圆弧，转到伤害来的方向（最多同时 4 道） */
+.arcs { position: absolute; inset: 0; }
+.arc { position: absolute; left: 50%; top: 50%; width: min(72vh, 94vw); aspect-ratio: 1; transform: translate(-50%, -50%); opacity: 0; will-change: transform, opacity; }
+.arc svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.arc path { fill: none; stroke: var(--alarm); stroke-width: 4; opacity: .9; }
+.arc path.tip { stroke-width: 2.5; }
 
 .prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 8px 14px; background: var(--plate); border: 1px solid var(--line); font-size: 14px; white-space: nowrap; }
 .prompt.on { display: flex; }
@@ -91,13 +97,16 @@ button, select, input { font: inherit; color: inherit; }
 .hint { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); font-size: 14px; letter-spacing: .08em; color: var(--signal-hot); background: var(--plate); padding: 6px 14px; opacity: 0; transition: opacity .3s; white-space: nowrap; }
 .hint.on { opacity: 1; }
 .feed { position: absolute; right: var(--gr); top: calc(var(--gt) + 4px); text-align: right; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
-.feed div { transition: opacity .5s; color: var(--bone-dim); } .feed div.strong { color: var(--alarm); font-weight: 700; } .feed div.out { opacity: 0; }
+.feed div { transition: opacity .5s; color: var(--bone-dim); letter-spacing: .08em; } .feed div.out { opacity: 0; }
+.feed b { font-weight: 600; color: var(--bone); } .feed em { font-style: normal; color: var(--signal); margin-left: 10px; }
 .loc { position: absolute; left: var(--gl); bottom: calc(var(--gb) + 176px); display: flex; gap: 12px; align-items: center; opacity: 0; transform: translateX(-10px); transition: opacity .6s, transform .6s; }
 .loc.on { opacity: 1; transform: none; }
 .loc .a { font-family: var(--f-mono); font-weight: 700; font-size: 22px; padding: 6px 9px; border: 2px solid var(--bone); }
 .loc b { display: block; font-size: 17px; letter-spacing: .1em; } .loc span { font-size: 12px; color: var(--bone-dim); letter-spacing: .12em; }
 
-.marker { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.markers { transition: opacity .15s; } .markers.off { opacity: 0; }
+.marker { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transition: opacity .25s; }
+.marker.dim { opacity: .22; }
 .marker i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border: 2px solid var(--signal); transform: rotate(45deg); background: rgba(255, 179, 71, .18); }
 .marker b { position: absolute; left: 50%; top: -30px; transform: translateX(-50%); font-size: 13px; color: var(--signal); white-space: nowrap; }
 .marker span { position: absolute; left: 50%; top: 13px; transform: translateX(-50%); font-family: var(--f-mono); font-size: 11px; color: var(--bone-dim); white-space: nowrap; }

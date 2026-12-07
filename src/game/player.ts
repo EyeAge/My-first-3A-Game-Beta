@@ -26,8 +26,10 @@ export class Player {
   onGround = true; crouching = false; sprinting = false;
   inWater = false;
   lastDamageT = -99;
-  /** 最近一次受伤的来向（世界坐标），HUD 用它画受击方向 */
-  damageFrom = new THREE.Vector3(); damageFlash = 0;
+  /** 受伤的红色脉冲（0..1）：挨一下就跳起来，半秒左右退掉。后处理的红边和褪色用它。 */
+  damageFlash = 0;
+  /** 每挨一下调用一次，参数是伤害的来向（世界坐标；摔伤、落水这种没有来向的不调）。HUD 用它点亮一道受击方向弧。 */
+  onHit: (from: THREE.Vector3) => void = () => {};
   horizSpeed = 0;
   stepPhase = 0; stepped = false; landed = false;
   /** 脚下踩的是什么（决定脚步声）：站在地面上是水泥；站在某个盒子上就看它的材质标记，没标的当钢板（港区里没标记的盒子大多是集装箱和钢架）。 */
@@ -65,7 +67,7 @@ export class Player {
     // 受伤的红色脉冲和镜头震动都按伤害大小给：机器狗的一发只有 5 点，轻轻闪一下；连着挨几发才会叠到满。
     // （以前是不管伤害多少都直接闪到最红，现在敌人改成小伤害连发，那样会一直满屏红。）
     this.damageFlash = Math.min(1, this.damageFlash + 0.5 + n / 40);
-    if (from) this.damageFrom.copy(from);
+    if (from) this.onHit(from);
     this.addShake(0.22 + n / 70);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; }
   }
