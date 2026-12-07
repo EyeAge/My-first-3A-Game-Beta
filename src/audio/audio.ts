@@ -256,6 +256,12 @@ export class GameAudio {
   hit() { this.tone({ freq: 1900, dur: 0.045, type: 'square', gain: 0.07, to: 'dry' }); }
   weak() { this.tone({ freq: 2500, dur: 0.05, type: 'square', gain: 0.09, to: 'dry' }); this.tone({ freq: 3300, dur: 0.07, type: 'square', gain: 0.08, delay: 0.045, to: 'dry' }); }
   impact(vol: number, pan: number) { this.burst({ dur: 0.05, freq: 3600, type: 'bandpass', q: 5, gain: 0.16 * vol, pan }); }
+  /** 子弹打在玻璃上：一声很脆的"啪"，后面跟两粒碎碴落下的"叮"。比打金属的那一声高得多、也短得多。 */
+  impactGlass(vol: number, pan: number) {
+    this.burst({ dur: 0.04, freq: 6800, type: 'bandpass', q: 4, gain: 0.2 * vol, pan });
+    this.tone({ freq: 4300 + Math.random() * 600, dur: 0.07, gain: 0.05 * vol, pan, delay: 0.05 + Math.random() * 0.04 });
+    this.tone({ freq: 5600 + Math.random() * 900, dur: 0.05, gain: 0.04 * vol, pan, delay: 0.12 + Math.random() * 0.06 });
+  }
   enemyShot(vol: number, pan: number) {
     this.tone({ freq: 880, freqEnd: 180, dur: 0.2, type: 'sawtooth', gain: 0.16 * vol, pan });
     this.burst({ dur: 0.1, freq: 2600, freqEnd: 700, gain: 0.14 * vol, pan });

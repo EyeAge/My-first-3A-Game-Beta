@@ -23,7 +23,7 @@ const LIT_MAX = 1400, ADD_MAX = 3200;
 const TRACER_MAX = 48, TRACER_RESERVE = 160;
 const LIGHTS = 6, EMITTERS = 24;
 
-/** 子弹打到的是什么。前五种来自碰撞盒上的标记，water 是海面和积水，enemy 是敌人的外壳。 */
+/** 子弹打到的是什么。前六种来自碰撞盒上的标记，water 是海面和积水，enemy 是敌人的外壳。 */
 export type ImpactSurface = Surface | 'water' | 'enemy';
 export interface TracerOpts {
   /** 十六进制颜色，不给就是暖黄色。 */
@@ -206,6 +206,7 @@ export class Effects {
    *   水泥  一团灰尘 + 碎石渣，偶尔蹦两颗火星
    *   木头  偏黄的木屑尘 + 几根细长的木刺
    *   沙土、橡胶  闷闷的一团尘，没有火星
+   *   玻璃  一把亮晶晶的碎碴 + 几片薄玻璃 + 一小团白雾
    *   水    水花
    *   敌人  火星更多更散 + 黑烟 + 外壳的漆片
    * (nx, ny, nz) 是被打的那个面的法线；dir 是子弹飞来的方向，不给就当它垂直打上去。
@@ -251,6 +252,17 @@ export class Effects {
         this.smokePuff(x, y, z, d.x * speed, d.y * speed, d.z * speed, rand(0.5, 1), 0.07, rand(0.3, 0.55), r, g, b, 0.85, shade, 3.5, 0.1, 0.6, i < 2 ? LIT_FRAME.DENSE : -1);
       }
       if (!far) this.chips(x, y, z, nx, ny, nz, 3, 1.5, 4, 0.01, 0.03, 0.008, 0.02, 0.01, 0.03, r * 0.8, g * 0.8, b * 0.8, 0.7, floor);
+    } else if (surface === 'glass') {
+      // 碎碴：十来粒小亮点朝外溅开、受重力往下掉，一闪一闪（碎玻璃翻着面反光），落地就没了
+      for (let i = 0; i < (far ? 6 : 12); i++) {
+        const d = scatter(nx, ny, nz, 0.9), speed = rand(1.5, 6), P = this.glow;
+        const k = P.emit(x, y, z, d.x * speed, d.y * speed, d.z * speed, rand(0.4, 0.9), rand(0.012, 0.02), 0.008);
+        if (k < 0) break;
+        P.mode[k] = MODE_STRETCH; P.frame[k] = ADD_FRAME.DOT; P.stretch[k] = 0.01; P.grav[k] = 9.81; P.ramp[k] = RAMP_EMBER;
+        P.r[k] = 2.6; P.g[k] = 2.7; P.b[k] = 2.8; P.flags[k] = DIE_ON_GROUND; P.groundY[k] = floor;
+      }
+      if (!far) this.chips(x, y, z, nx, ny, nz, 4, 1.5, 5, 0.01, 0.03, 0.002, 0.004, 0.01, 0.03, 0.62, 0.72, 0.74, 0.8, floor);   // 薄薄的玻璃片
+      this.smokePuff(x, y, z, nx * 0.6, ny * 0.6 + 0.2, nz * 0.6, 0.6, 0.08, 0.4, 0.75, 0.8, 0.82, 0.2, shade, 2.5, 0.2, 0.8);       // 一小团玻璃粉
     } else {
       this.dust(point, nx, ny, nz, 1, 0.4, 0.385, 0.36);
       this.chips(x, y, z, nx, ny, nz, far ? 2 : 4, 1.5, 5.5, 0.012, 0.035, 0.008, 0.02, 0.012, 0.035, 0.42, 0.41, 0.39, 0.7, floor);

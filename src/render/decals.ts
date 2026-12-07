@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math';
+import type { Surface } from '../world/colliders';
 
 // 弹孔和焦痕。
 //
@@ -10,18 +11,18 @@ import { mulberry32 } from '../core/math';
 //   法线图      表面朝哪边鼓、朝哪边凹。弹孔边缘翻起来的一圈铁皮会被太阳照出亮边，坑里是暗的 —— 贴花明明是平的，看着却有凹凸
 // 法线图不是直接画的：先画一张"高度图"（越白越高），再由相邻像素的高度差算出坡度，换成法线。
 //
-// 五种贴花画在同一张 4×2 的图集里，所有贴花共用一个实例化网格，一次绘制调用画完。
+// 六种贴花画在同一张 4×2 的图集里，所有贴花共用一个实例化网格，一次绘制调用画完。
 
-export type DecalKind = 'metal' | 'concrete' | 'wood' | 'scorch' | 'soot';
+export type DecalKind = 'metal' | 'concrete' | 'wood' | 'scorch' | 'soot' | 'glass';
 
 /** 最多同时有多少个贴花。满了以后新的覆盖最旧的。 */
 const MAX = 320;
 /** 快要被覆盖的这么多个提前变淡：最旧的不是"啪"地消失，而是先淡下去再被换掉。 */
 const FADING = 14;
 const COLS = 4, ROWS = 2, CELL = 256;
-/** 每种贴花在图集的第几格（多于一格的随机挑），和它默认的边长（米）。第 7 格空着。 */
-const FRAMES: Record<DecalKind, number[]> = { metal: [0, 1], concrete: [2, 3], wood: [4], scorch: [5], soot: [6] };
-const SIZE: Record<DecalKind, number> = { metal: 0.25, concrete: 0.34, wood: 0.24, scorch: 2.4, soot: 0.3 };
+/** 每种贴花在图集的第几格（多于一格的随机挑），和它默认的边长（米）。 */
+const FRAMES: Record<DecalKind, number[]> = { metal: [0, 1], concrete: [2, 3], wood: [4], scorch: [5], soot: [6], glass: [7] };
+const SIZE: Record<DecalKind, number> = { metal: 0.25, concrete: 0.34, wood: 0.24, scorch: 2.4, soot: 0.3, glass: 0.3 };
 /** 屋里的贴花，天空的环境反射只留这么多：屋里看不到天，裸露的铁皮不该映出一片蓝。（数值是屋里屋外各摆一个白球量出来的亮度比） */
 const INDOOR_SKY = 0.45;
 
@@ -197,6 +198,28 @@ function drawAtlas() {
     blob(col, rnd, M * 0.1, 0.4, 12); col.fillStyle = 'rgba(0,0,0,0.9)'; col.fill();
   });
 
+  // ---- 玻璃上的弹孔：蛛网裂纹。一圈发白的"霜"（玻璃碎成粉的地方）→ 十几条从弹孔往外放射的直裂纹 → 三圈断断续续的同心裂纹 → 中间一个小黑洞。
+  // 裂纹是白的而不是黑的：裂开的玻璃断面会把光散射开，看上去发亮
+  cell(FRAMES.glass[0], () => {
+    col.fillStyle = radial(col, 0, M * 0.5, [[0, 'rgba(235,240,242,0.55)'], [1, 'rgba(235,240,242,0)']]);
+    col.fillRect(-M, -M, CELL, CELL);
+    for (let i = 0; i < 13; i++) crack(col, rnd, (i / 13) * 6.283 + range(-0.15, 0.15), M * 0.07, M * range(0.5, 0.95), 0.12, range(0.9, 1.9), 'rgba(240,246,248,0.85)');
+    for (let ring = 0; ring < 3; ring++) {
+      const radius = M * (0.2 + ring * 0.17);
+      // 每圈分成 9 段短弧，将近一半不画：真的蛛网裂纹也是这里断一截、那里断一截
+      for (let i = 0; i < 9; i++) {
+        if (rnd() < 0.45) continue;
+        const a0 = (i / 9) * 6.283 + range(-0.1, 0.1);
+        col.beginPath(); col.arc(0, 0, radius * range(0.94, 1.06), a0, a0 + 0.5);
+        col.strokeStyle = 'rgba(240,246,248,0.7)'; col.lineWidth = range(0.8, 1.4); col.stroke();
+      }
+    }
+    blob(col, rnd, M * 0.07, 0.3, 10); col.fillStyle = '#060606'; col.fill();
+    // 材质：霜和裂纹那一片是糙的（碎玻璃不像整块玻璃那样反光），用默认的底色就行；高度：弹孔处凹下去一点
+    hgt.fillStyle = radial(hgt, 0, M * 0.12, [[0, grey(40)], [0.7, grey(110)], [1, grey(128)]]);
+    hgt.beginPath(); hgt.arc(0, 0, M * 0.12, 0, 6.283); hgt.fill();
+  });
+
   // 高度 → 法线。某个像素左右两边的高度差就是"横向的坡度"，上下两边的差是"纵向的坡度"；
   // 坡朝哪边，表面的法线就往反方向歪。乘 5 是把起伏夸张一些（贴花很小，凹凸不夸张就看不出来）。
   const W = heightCanvas.width, H = heightCanvas.height, src = hgt.getImageData(0, 0, W, H).data;
@@ -313,6 +336,15 @@ export class Decals {
     // 池子满了以后：接下来要被覆盖的 14 个提前变淡，越快轮到的越淡
     if (this.full) for (let k = 0; k < FADING; k++) { const j = (this.cursor + k) % MAX; this.attr.setZ(j, (this.alpha[j] * (k + 1)) / (FADING + 1)); }
     this.mesh.instanceMatrix.needsUpdate = true; this.attr.needsUpdate = true;
+  }
+
+  /**
+   * 子弹打在某种材质上留下的痕迹：金属是翻着卷边、露出铁皮的孔，水泥是崩坑，木头是带木刺的新茬，玻璃是蛛网裂纹；
+   * 沙袋、轮胎这些软东西打不出孔，只留一小块发黑的印子。玩家的子弹和机器狗的子弹都走这里，免得两边各写一遍。
+   */
+  mark(pos: THREE.Vector3, nx: number, ny: number, nz: number, surface: Surface) {
+    if (surface === 'dirt' || surface === 'rubber') this.add(pos, nx, ny, nz, 'soot', 0.2, 0.8);
+    else this.add(pos, nx, ny, nz, surface);
   }
 }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _p = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);

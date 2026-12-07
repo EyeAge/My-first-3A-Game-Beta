@@ -1,5 +1,5 @@
-/** 表面是什么做的：决定子弹打上去的声音和火花、脚踩上去的声音。 */
-export type Surface = 'metal' | 'wood' | 'rubber' | 'dirt' | 'concrete';
+/** 表面是什么做的：决定子弹打上去的声音、崩出来的东西和留下的弹孔，以及脚踩上去的声音。 */
+export type Surface = 'metal' | 'wood' | 'rubber' | 'dirt' | 'concrete' | 'glass';
 /** 轴对齐包围盒。整个港区的碰撞都用它表示：集装箱、墙、起重机支腿。 */
 export interface Box { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number; surface?: Surface }
 export interface RayHit { t: number; nx: number; ny: number; nz: number; surface?: Surface }
