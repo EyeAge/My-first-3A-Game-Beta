@@ -167,6 +167,7 @@ export class GameAudio {
   private last: Record<string, number> = {};                  // 某类声音上一次响是什么时候（限制"一瞬间响一大堆"用）
   private state: AudioState = 'menu';
   private realtime = false;                                   // 是不是真正出声的上下文（离线渲染时为 false）
+  private awake = 0;                                          // 最近一次确认上下文"在走"是什么时候（performance.now 的毫秒数）
   // ---- 屋里屋外
   private sendOut!: GainNode; private sendIn!: GainNode;      // 送进室外混响 / 车间混响的量
   private insideTarget = 0;                                   // 镜头现在在不在屋里（0 / 1）
@@ -226,7 +227,7 @@ export class GameAudio {
       if (!AC) return;
       const ctx = new AC();
       this.attach(ctx);
-      this.realtime = true;
+      this.realtime = true; this.awake = performance.now();
       // 切到别的标签页时整个停下（包括已经排好还没响的声音），切回来再继续
       document.addEventListener('visibilitychange', () => { if (document.hidden) void ctx.suspend(); else void ctx.resume(); });
     }
@@ -352,6 +353,7 @@ export class GameAudio {
   /** 每帧调用：把所有"慢慢变"的量往前推一步，再写到节点上。 */
   update(dt: number) {
     if (!this.ctx) return;
+    if (this.realtime && this.ctx.state === 'running') this.awake = performance.now();
     const k = (rate: number) => 1 - Math.exp(-rate * dt), s = this.state, paused = s === 'paused';
     const set = (g: GainNode, v: number) => { if (Math.abs(g.gain.value - v) > 0.0015) g.gain.value = v; };
     // ---- 屋里屋外：室外混响的发送量 1 → 0.1，车间混响 0 → 1（时间常数三分之一秒）
@@ -494,8 +496,9 @@ export class GameAudio {
     // 音量几乎为 0 就不播了：很远的声源算出来正好是 0，没必要为它建节点
     if (!ctx || gain <= 0.0005) return;
     // 浏览器不让出声的时候（标签页在后台，或者这次"点击"不被认可）上下文是挂起的、时钟不走：
-    // 这时排进去的声音会全部攒到恢复的那一刻一起炸出来，所以干脆不排
-    if (this.realtime && ctx.state !== 'running') return;
+    // 这时排进去的声音会全部攒到恢复的那一刻一起炸出来，所以干脆不排。
+    // 留 0.3 秒的余地：上下文刚建好的头几十毫秒也是"挂起"，那一下点击的"嗒"不该被吞掉
+    if (this.realtime && ctx.state !== 'running' && performance.now() - this.awake > 300) return;
     const d: Def = SOUNDS[name], bufs = this.buffers[name], now = ctx.currentTime;
     const v = o.variant ?? (this.turn[name] = ((this.turn[name] ?? 0) + 1 + (bufs.length > 2 && Math.random() < 0.3 ? 1 : 0)) % bufs.length);
     const list = (this.live[name] ??= []);
