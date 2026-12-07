@@ -82,7 +82,8 @@ async function boot() {
   scene.add(enemies.group);
   const ui = new UI(document.getElementById('ui')!, settings, input, auto);
   const mission = new Mission(port, enemies, ui, audio, weapon, player);
-  enemies.onPlayerHit = (dmg, from) => { if (!player.alive) return; player.takeDamage(dmg, from, mission.time); audio.hurt(); input.rumble(0.8, 0.5, 160); };
+  // 只有"正在玩"的时候才会受伤：登船之后等结算的那几秒里世界还在动，但人已经安全了
+  enemies.onPlayerHit = (dmg, from) => { if (!player.alive || state !== 'playing') return; player.takeDamage(dmg, from, mission.time); audio.hurt(); input.rumble(0.8, 0.5, 160); };
   player.onHit = (from) => ui.hitFrom(from.x, from.z);   // 每挨一下，HUD 上亮一道指向伤害来源的弧
 
   // 反射画面里不需要的东西：地面自己、雨（雨丝和地上的小水花都在 rain.group 里）、第一人称枪模、贴花，
@@ -175,9 +176,12 @@ async function boot() {
   // ------------------------------------------------------------------ 主循环
   const clock = new THREE.Clock();
   let t = 0, hurt = 0;
-  // 阵亡的演出：死后过了多久；画面的饱和度（1 = 正常）和压黑的程度（0 = 正常）。数值照参考：饱和度滑向 0.12，画面压暗到 45%
-  const DEATH_SCREEN_AFTER = 1.5;
-  let deadT = 0, deathSat = 1, deathFade = 0;
+  // 两种结局的演出（数值照参考）：结局来了先不弹界面，让画面自己"说"一会儿。
+  //   阵亡：镜头倒地，饱和度滑向 0.12、画面压暗到 45%，1.5 秒后出"任务失败"；
+  //   登船：画面压暗到 72%、颜色褪掉三成，3.3 秒后出结算 —— 正好够无线电把那句"干得漂亮"说完。
+  // endSat / endFade 是此刻画面的饱和度（1 = 正常）和压黑的程度（0 = 正常）；introFade 是开场从黑场淡入用的另一份压黑
+  const DEATH_SCREEN_AFTER = 1.5, WIN_SCREEN_AFTER = 3.3;
+  let deadT = 0, endSat = 1, endFade = 0, introFade = 0;
   // 闪电：隔半分钟到一分钟，云层里亮一下。它不是一盏灯——只是云自己发亮，再让空气整体亮一瞬
   const bolt = { wait: 22 + Math.random() * 25, t: 9, power: 0, value: 0 };
   const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), bufSize = new THREE.Vector2();
@@ -260,8 +264,7 @@ async function boot() {
       if (!player.alive) { setState('dead'); input.releaseLock(); audio.fail(); deadT = 0; }
       else if (mission.won) {
         setState('won'); input.releaseLock(); audio.win();
-        ui.radio('激战队员已登船，港区封锁解除。干得漂亮！', 8);
-        ui.show('win', mission.result());
+        ui.radio('激战队员已登船，港区封锁解除。干得漂亮！', 8);   // 结算界面晚 3.3 秒才出（下面 won 那一支）
       }
     } else if (state === 'menu') {
       // 主菜单背后的镜头：站在入口处缓慢扫视港区
@@ -282,9 +285,13 @@ async function boot() {
         camera.updateMatrixWorld();
         enemies.update(dt, t, player);
         if (before <= DEATH_SCREEN_AFTER && deadT > DEATH_SCREEN_AFTER) ui.show('dead', mission.result());
+      } else {
+        // 登船了：世界照常走（追兵还在开火，只是伤不到人了），镜头停在登船的那一刻；时间一到出结算
+        enemies.update(dt, t, player);
+        if (stateT - dt <= WIN_SCREEN_AFTER && stateT > WIN_SCREEN_AFTER) ui.show('win', mission.result());
       }
       // 结算画面按 A 再来一局。留一点间隔（界面出来之后 0.9 秒），免得阵亡瞬间按着 A 就直接重开
-      if (padA && stateT > (state === 'dead' ? DEATH_SCREEN_AFTER + 0.9 : 0.9)) startMission(state === 'dead');
+      if (padA && stateT > (state === 'dead' ? DEATH_SCREEN_AFTER : WIN_SCREEN_AFTER) + 0.9) startMission(state === 'dead');
     }
 
     effects.update(dt, camera.position);
@@ -307,8 +314,8 @@ async function boot() {
     audio.setInterior(indoors);
     audio.update(dt);
 
-    // 阵亡后界面出来之前的那一秒半里 HUD 还在：继续刷新它，血条才会落到 0，而不是停在挨最后一下之前的数
-    if (state === 'playing' || state === 'paused' || (state === 'dead' && deadT <= DEATH_SCREEN_AFTER)) {
+    // 阵亡后界面出来之前的那一秒半里 HUD 还在：继续刷新它，血条才会落到 0，而不是停在挨最后一下之前的数（登船后等结算的那几秒同理）
+    if (state === 'playing' || state === 'paused' || (state === 'dead' && deadT <= DEATH_SCREEN_AFTER) || (state === 'won' && stateT <= WIN_SCREEN_AFTER)) {
       camera.getWorldDirection(fwd);
       frame.heading = (Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI;
       frame.hp = player.hp; frame.ammo = weapon.ammo; frame.reserve = weapon.reserve; frame.reloadP = weapon.reloadProgress;
@@ -321,14 +328,17 @@ async function boot() {
       ui.update(dt, frame);
     }
     hurt = damp(hurt, state === 'dead' ? 1 : clamp((40 - player.hp) / 40, 0, 1) * 0.7, 4, dt);
-    deathSat = damp(deathSat, state === 'dead' ? 0.12 : 1, state === 'dead' ? 2.2 : 20, dt);
-    deathFade = damp(deathFade, state === 'dead' ? 0.55 : 0, state === 'dead' ? 1.4 : 20, dt);
+    endSat = damp(endSat, state === 'dead' ? 0.12 : state === 'won' ? 0.7 : 1, state === 'dead' ? 2.2 : state === 'won' ? 1.4 : 20, dt);
+    endFade = damp(endFade, state === 'dead' ? 0.55 : state === 'won' ? 0.28 : 0, state === 'dead' || state === 'won' ? 1.4 : 20, dt);
+    // 开场：头 0.15 秒全黑，之后 1.5 秒里平滑地亮起来（主菜单 → 游戏不再是"啪"地硬切）。按任务时间算，所以暂停时它也停着
+    const lit = clamp((mission.time - 0.15) / 1.45, 0, 1);
+    introFade = state === 'menu' ? 0 : 1 - lit * lit * (3 - 2 * lit);
     input.endFrame();
   };
   const tick = () => {
     requestAnimationFrame(tick);
     update(Math.min(0.05, clock.getDelta()));
-    renderer.render(hurt, t, { ads: state === 'playing' ? weapon.ads : 0, damage: state === 'playing' || state === 'dead' ? player.damageFlash * 0.6 : 0, flash: bolt.value, saturation: deathSat, fade: deathFade });
+    renderer.render(hurt, t, { ads: state === 'playing' ? weapon.ads : 0, damage: state === 'playing' || state === 'dead' ? player.damageFlash * 0.6 : 0, flash: bolt.value, saturation: endSat, fade: Math.max(endFade, introFade) });
   };
 
   await step('正在准备首帧画面', 0.96);
