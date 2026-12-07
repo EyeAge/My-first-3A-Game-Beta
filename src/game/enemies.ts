@@ -5,6 +5,7 @@ import type { Effects } from '../render/effects';
 import type { Colliders, RayHit } from '../world/colliders';
 import type { NavGrid } from '../world/nav';
 import type { Decals } from '../render/decals';
+import { isPuddleAt } from '../world/groundmask';
 import { BOUNDS, QUAY_X } from '../world/port';
 import type { Player } from './player';
 import { plating } from './plating';
@@ -1337,15 +1338,20 @@ export class Enemies {
     else if (wall < 200) {
       // 和玩家的子弹一样：打到什么材质就崩出什么（没标材质的，地面当水泥，其余当金属），并留下对应的弹孔
       const ground = _hit.ny > 0.5 && _b.y < 0.05;
+      const [v2, p2] = this.spatial(_b);
+      // 打进地上的水洼：和玩家的子弹一样只溅水花、响一声入水，不崩火星、不留弹孔（水面上留不下坑）。
+      // 积水图只管平面位置，所以前面先确认了打中的是贴着地面、朝上的面；车间里的地坪在图上是垫高的，查不到水
+      const puddle = ground && _b.x <= QUAY_X && isPuddleAt(_b.x, _b.z);
       if (ground && _b.x > QUAY_X + 0.8) effects.splash(_v.set(_b.x, -1.7, _b.z), 0.8);   // 码头外的"地面"其实是海面上空：落海
+      else if (puddle) effects.impact(_b, 0, 1, 0, 'water');
       else {
         const surface = _hit.surface ?? (ground ? 'concrete' : 'metal');
         effects.impact(_b, _hit.nx, _hit.ny, _hit.nz, surface, _v.set(dx, dy, dz));
         if (surface === 'dirt' || surface === 'rubber') decals.add(_b, _hit.nx, _hit.ny, _hit.nz, 'soot', 0.2, 0.8);
         else decals.add(_b, _hit.nx, _hit.ny, _hit.nz, surface);
       }
-      const [v2, p2] = this.spatial(_b);
-      if (v2 > 0.55) audio.impact(v2 * 0.6, p2);
+      if (puddle) { if (v2 > 0.3) audio.impactWater(v2 * 0.7, p2); }
+      else if (v2 > 0.55) audio.impact(v2 * 0.6, p2);
     }
     e.sP.v += 1.1; e.sY.v -= 0.25;                      // 后坐：身体点一下头、往下一坐
   }
@@ -1753,7 +1759,12 @@ export class Enemies {
         _a.set(ex, ey, ez);
         const sea = _hit.ny > 0.5 && ey < 0.05 && ex > QUAY_X + 0.8;   // 打到码头外的"地面" = 其实是落海
         if (sea) effects.splash(_b.set(ex, -1.7, ez), 0.8);
-        else {
+        else if (_hit.ny > 0.5 && ey < 0.05 && ex <= QUAY_X && isPuddleAt(ex, ez)) {
+          // 落在水洼里：能量弹烧不黑水面，只溅起水花
+          effects.impact(_a, 0, 1, 0, 'water');
+          const [vol, pan] = this.spatial(_a);
+          if (vol > 0.3) audio.impactWater(vol * 0.7, pan);
+        } else {
           effects.sparks(_a, _hit.nx, _hit.ny, _hit.nz, 5);
           decals.add(_a, _hit.nx, _hit.ny, _hit.nz, 'soot', 0.45);   // 能量弹不打洞，只烧出一块发黑的印子
           const [vol, pan] = this.spatial(_a);
