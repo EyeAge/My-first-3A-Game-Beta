@@ -402,8 +402,9 @@ const SHADER_BODY = /* glsl */ `
   float fringe = smoothstep(-0.65, -0.02, depth);          // 潮湿晕：再往外约一米
   float dryPatch = 1.0 - smoothstep(0.2, 0.42, mk.g + fringe * 0.55 + (d1.g - 0.5) * 0.25 + (sn - 0.5) * 0.12);  // 干斑：潮湿度低、又远离水的地方
   float damp = (1.0 - dryPatch) * uWet;
-  // 水膜：浸透带里，石子之间的低处先连成一层薄薄的水（石子尖还露着）；板缝的细槽里也有
-  float film = clamp(soak * (1.0 - smoothstep(0.35, 0.95, grain + (1.0 - soak) * 0.6)) + groove * 0.5, 0.0, 1.0) * (1.0 - paint * 0.4);
+  // 水膜：浸透带里，石子之间的低处先连成一层薄薄的水（石子尖还露着）；板缝的细槽里也有。
+  // 细槽那一项也要乘全局湿度：不乘的话，把湿度调到 0（整片地面都干了），每道板缝里还留着一条发亮的水线
+  float film = clamp(soak * (1.0 - smoothstep(0.35, 0.95, grain + (1.0 - soak) * 0.6)) + groove * 0.5 * uWet, 0.0, 1.0) * (1.0 - paint * 0.4);
   alb *= mix(0.95, mix(0.7, ${float(LOOK.dampDarken)}, 1.0 - paint), damp);   // 受潮变深；漆面吸水少，压得轻一些
   alb *= mix(1.0, ${float(LOOK.soakDarken)}, soak);
   // 积水本身：浅处还看得见水下的路面和标线，越深越浑、越暗，并带一点点青色
@@ -642,7 +643,7 @@ export function buildGround(quayX: number, obstacles: Footprint[] = []) {
         // 加早了会被倒影整个盖掉，那样涟漪只有在灯的倒影里才看得出来，暗处的水塘就像没在下雨
         reflectedLight.indirectSpecular += gCrest * (irradiance + iblIrradiance) * ${float(LOOK.crestSkyGain)};`);
   };
-  groundMat.customProgramCacheKey = () => 'wet-ground-8';
+  groundMat.customProgramCacheKey = () => 'wet-ground-9';
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(462, 600), groundMat);
   ground.rotation.x = -Math.PI / 2;
