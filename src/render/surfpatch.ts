@@ -30,6 +30,9 @@ varying vec3 vSurfPos;
 #ifdef SURF_TRIPLANAR
 varying vec3 vSurfObjNormal; varying vec3 vSurfAxisX; varying vec3 vSurfAxisY;
 #endif
+#if SURF_TINT == 1
+varying float vSurfShade;   // 这个顶点"有多暗"：建模时写进顶点色里的明暗（烤的脏、凹槽里的遮蔽、黑色的孔洞），不含每只箱子的颜色
+#endif
 `;
 const VERT_BODY = /* glsl */ `
 #if defined( SURF_TRIPLANAR ) && defined( SURF_WORLD )
@@ -70,12 +73,26 @@ const VERT_BODY = /* glsl */ `
   #endif
   vSurfPos = (modelMatrix * surfWorld).xyz;
 #endif
+#if SURF_TINT == 1
+  // 漆面要把"明暗"和"颜色"分开传（原因见片元着色器里染色的那一段）。
+  // 顶点色（color）是建模时写的：大多数是一个灰度的乘数 —— 0.8 是暗两成，0.04 是黑洞洞的孔；少数带一点色偏（泥、锈水）。
+  // 取三个通道里最大的那个当"明暗"：灰度的乘数原样留下，带色偏的也不会被算得太暗。
+  // 注意这里用的是 color 而不是 vColor：vColor 里已经乘进了实例色（每只集装箱的漆色），那是"颜色"，不是"明暗"。
+  #ifdef USE_COLOR
+    vSurfShade = max(color.r, max(color.g, color.b));
+  #else
+    vSurfShade = 1.0;
+  #endif
+#endif
 `;
 
 // ---------------------------------------------------------------- 片元着色器：声明和工具函数
 const FRAG_DECL = /* glsl */ `
 uniform float uSurfWet; uniform vec4 uSurfWetParams; uniform vec4 uSurfMacro; uniform vec3 uSurfMisc;
 varying vec3 vSurfPos;
+#if SURF_TINT == 1
+varying float vSurfShade;
+#endif
 #ifdef SURF_TRIPLANAR
 varying vec3 vSurfObjNormal; varying vec3 vSurfAxisX; varying vec3 vSurfAxisY;
 vec3 surfTriWeight; vec2 surfUvX; vec2 surfUvY; vec2 surfUvZ;
@@ -195,12 +212,15 @@ const FRAG_MAP = /* glsl */ `
 #if SURF_TINT == 1
   // 漆 / 金属 / 塑料：贴图 rgb 是不跟着染的覆盖物（锈、底漆、灰），alpha 是"还剩多少漆"。
   // 漆的颜色 = 材质色 × 顶点色（每个零件的深浅，集装箱则是每只箱子的颜色，见 FRAG_COLOR）。
-  // 注意它只乘在"漆"那一项上：掉漆露出来的锈和底漆、落在上面的灰，不该跟着箱子变蓝变红
+  // 顶点色里其实混着两样东西，要分开用：
+  //   · 颜色（箱子是蓝是红）只该染漆 —— 掉漆露出来的锈和底漆、落在上面的灰，不该跟着箱子变蓝变红；
+  //   · 明暗（凹槽里的遮蔽、贴地的泥、黑色的孔洞）则是漆和覆盖物都该一起暗下去 —— 不然一个涂成黑色的孔里会浮着一层灰蒙蒙的浮尘。
+  // 所以覆盖物乘的是顶点着色器单独传来的"明暗"（vSurfShade），漆乘的是完整的顶点色
   { vec3 paintColor = diffuse;
     #ifdef USE_COLOR
       paintColor *= vColor.rgb;
     #endif
-    diffuseColor.rgb = sampledDiffuseColor.rgb + paintColor * sampledDiffuseColor.a; }
+    diffuseColor.rgb = sampledDiffuseColor.rgb * vSurfShade + paintColor * sampledDiffuseColor.a; }
 #elif SURF_TINT == 2
   // 混凝土上刷漆：漆色跟着混凝土的明暗起伏（0.19 是混凝土的平均亮度），alpha 是漆的覆盖率，掉了的地方露出混凝土
   { float lum = clamp(dot(sampledDiffuseColor.rgb, vec3(0.3333)) / 0.19, 0.55, 1.35);
@@ -289,17 +309,17 @@ const FRAG_NORMAL = /* glsl */ `
 #endif
 `;
 
-// ---------------------------------------------------------------- 调试：把"湿度"直接画出来
 // ---------------------------------------------------------------- 顶点色 / 实例色
 // three.js 原本在这里把整个颜色乘上顶点色（集装箱的每只一个颜色也是走这条路）。
 // 对"漆面"这一类（SURF_TINT == 1）来说这是错的：贴图里的锈、底漆、灰尘已经叠进颜色里了，再乘一遍箱子的颜色，
-// 蓝箱子上的锈就成了近乎纯黑的斑点。漆面的顶点色已经在上面只乘给了"漆"，这里跳过；别的类型照旧。
+// 蓝箱子上的锈就成了近乎纯黑的斑点。漆面的顶点色已经在上面分成"颜色"和"明暗"各自乘过了，这里跳过；别的类型照旧。
 const FRAG_COLOR = /* glsl */ `
 #if SURF_TINT != 1
   #include <color_fragment>
 #endif
 `;
 
+// ---------------------------------------------------------------- 调试：把"湿度"直接画出来
 // 地址栏加 ?surfdebug=1 时生效：红 = 有多湿，绿 = 水珠，蓝 = 有多朝天。调雨湿参数的时候比盯着高光猜要直观得多。
 const FRAG_DEBUG = /* glsl */ `
 #ifdef SURF_DEBUG
