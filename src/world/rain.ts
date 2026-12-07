@@ -128,7 +128,10 @@ void main(){
   vec3 side = normalize(vec3(toP.z, 0.0, -toP.x) + vec3(1e-6, 0.0, 0.0));
   vec3 wp = p + side * (wd * position.x * 2.0) + vec3(0.0, ht * position.y + 0.004, 0.0);
   float c = dot(toP / max(dist, 1e-3), uSunDir);
-  vCol = uAmb * 1.4 + uSunCol * wPhase(c) * 0.8;
+  // 水花是一小片立起来的水膜，比一根雨丝“厚实”得多：同样的天光下它要亮得多才对得上。
+  // 这两个系数原来是 1.4 和 0.8（照抄的参考值），在我们的曝光下溅起的水花完全看不出来 —— 拿纯色把面片标出来才发现它们其实都在；
+  // 提到现在这样，背着太阳看是地上一粒粒灰白的小亮点，迎着太阳看是一片跳动的金色碎光
+  vCol = uAmb * 5.0 + uSunCol * wPhase(c) * 1.2;
   vA = (1.0 - life) * (1.0 - smoothstep(11.0, 15.0, dist)) * mix(0.5, 1.0, pud);
   vLife = life;
   gl_Position = kill > 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wp, 1.0);
@@ -141,7 +144,7 @@ void main(){
   float dome = smoothstep(1.0, 0.25, length(vec2(x * 1.15, y * 1.5)));
   float crown = dome * (0.35 + 0.65 * smoothstep(0.25, 0.75, length(vec2(x, y * 1.4))));
   float core = smoothstep(0.5, 0.0, length(vec2(x * 1.6, (y - 0.25) * 1.6))) * (1.0 - vLife);
-  float a = clamp(crown * 0.5 + core * 0.8, 0.0, 1.0) * vA * 0.6;
+  float a = clamp(crown * 0.5 + core * 0.8, 0.0, 1.0) * vA;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vCol, a);
 }`;
