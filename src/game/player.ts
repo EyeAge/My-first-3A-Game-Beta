@@ -148,6 +148,10 @@ export class Player {
       if (this.vel.y > 0 && b.minY >= this.pos.y + h - 0.02 && ny + h > b.minY) { ny = b.minY - h; this.vel.y = 0; }
     }
     const wasAir = !this.onGround;
+    // 下台阶：本来站在地上、脚下的地面只比刚才低了一点点（不超过能迈上去的那个高度），就直接踩下去。
+    // 不这么做的话，每下一级楼梯人都会先"走出悬崖"、在空中飘十几帧再落地——空中不能转向、没有脚步声，
+    // 下一段钢梯像在一级一级地跳。（起跳的那一帧 onGround 已经是 false，不会被这里拽回地面。）
+    if (!wasAir && ny > ground && this.pos.y - ground <= step) ny = ground;
     if (ny <= ground) {
       if (wasAir) impact = -this.vel.y;
       this.landed = wasAir && this.vel.y < -4;
