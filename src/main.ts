@@ -131,9 +131,9 @@ async function boot() {
 
   // ------------------------------------------------------------------ 状态切换
   let state: State = 'menu';
-  let stateAt = 0;
+  let stateT = 0;                        // 进入现在这个状态之后过了多少秒（游戏时间，在 update 里累加）
   const setState = (s: State) => {
-    state = s; stateAt = performance.now();
+    state = s; stateT = 0;
     input.enabled = s === 'playing';
     weapon.view.visible = s === 'playing' || s === 'paused';
     audio.setAmbience(s === 'playing');
@@ -199,7 +199,7 @@ async function boot() {
 
   /** 推进一帧游戏逻辑（不含渲染）。拆出来是为了能脱离画面做快进测试。 */
   const update = (dt: number) => {
-    t += dt;
+    t += dt; stateT += dt;
     input.pollGamepad();
     const padA = input.pressed('PadA');
 
@@ -261,8 +261,8 @@ async function boot() {
         enemies.update(dt, t, player);
         if (before <= DEATH_SCREEN_AFTER && deadT > DEATH_SCREEN_AFTER) ui.show('dead', mission.result());
       }
-      // 结算画面按 A 再来一局。留一点间隔，免得阵亡瞬间按着 A 就直接重开
-      if (padA && performance.now() - stateAt > (state === 'dead' ? DEATH_SCREEN_AFTER * 1000 + 900 : 900)) startMission(state === 'dead');
+      // 结算画面按 A 再来一局。留一点间隔（界面出来之后 0.9 秒），免得阵亡瞬间按着 A 就直接重开
+      if (padA && stateT > (state === 'dead' ? DEATH_SCREEN_AFTER + 0.9 : 0.9)) startMission(state === 'dead');
     }
 
     effects.update(dt, camera.position);
