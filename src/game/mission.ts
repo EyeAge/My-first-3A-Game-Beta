@@ -264,7 +264,7 @@ export class Mission {
     r.setCut();
     this.cut++; this.hold = 0; this.holdRelay = null; this.cutting = false;
     this.player.addShake(0.18);                  // 柜门"砰"地弹开的那一下，镜头跟着一震（数值照参考）
-    this.audio.relayDone();
+    this.audio.relayDone(this.cut >= 3);          // 三处都断了：提示音后面再接一段更长的乐句
     this.ui.feed(r.name, '已断开');
     this.weapon.addReserve(90, 180);
     this.radio(RADIO_CUT[this.cut - 1]);

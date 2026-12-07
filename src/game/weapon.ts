@@ -154,7 +154,7 @@ export class Weapon {
       const h = enemies.raycast(o, d, 2.6);
       if (h) {
         effects.sparks(_p.copy(o).addScaledVector(d, h.t), -d.x, 0.4, -d.z, 8);
-        this.confirmHit(enemies.damage(h.enemy, 70, false, d) ? 'kill' : 'hit', world);
+        this.confirmHit(enemies.damage(h.enemy, 70, false, d) ? 'kill' : 'hit', world, enemies.spatial(h.enemy.pos));
       }
     }
 
@@ -202,10 +202,10 @@ export class Weapon {
     this.animate(dt, t, input, player);
   }
 
-  /** 这一下打中了敌人：响一声命中音，通知 HUD 换命中标记。 */
-  private confirmHit(kind: HitKind, world: World) {
+  /** 这一下打中了敌人：在命中的位置响一声子弹打在机壳上的"叮"（at 是那个位置的音量和左右方位），通知 HUD 换命中标记。 */
+  private confirmHit(kind: HitKind, world: World, at: [number, number]) {
     this.hitSeq++; this.hitKind = kind;
-    if (kind === 'hit') world.audio.hit(); else world.audio.weak();
+    world.audio.hit(kind === 'weak', at[0], at[1]);
   }
 
   // ------------------------------------------------------------------ 开一枪
@@ -239,11 +239,11 @@ export class Weapon {
       effects.impact(_p, -d.x, -d.y, -d.z, 'enemy', d);     // 敌人身上没有现成的法线，就当被打的那一面正对着子弹
       // 把子弹的方向也告诉敌人：它往哪边晃、被击毁后往哪边飞，都看这个方向
       const killed = enemies.damage(eh.enemy, eh.weak ? DAMAGE_WEAK : DAMAGE, eh.weak, d);
-      this.confirmHit(killed ? 'kill' : eh.weak ? 'weak' : 'hit', world);
+      this.confirmHit(killed ? 'kill' : eh.weak ? 'weak' : 'hit', world, enemies.spatial(_p));
     } else if (water) {
       effects.impact(_p, 0, 1, 0, 'water');
       const [vol, pan] = enemies.spatial(_p);
-      if (vol > 0.3) audio.impactWater(vol * 0.7, pan);
+      if (vol > 0.3) audio.impactWater(vol, pan);
     } else if (wallT < 300) {
       // 打到的是什么材质，由碰撞盒上的标记说了算。没标记的：地面当水泥，其余的当金属（港区里没标记的大多是集装箱和钢架）
       const ground = this.hit.ny > 0.5 && _p.y < 0.05;
@@ -251,7 +251,7 @@ export class Weapon {
       effects.impact(_p, this.hit.nx, this.hit.ny, this.hit.nz, surface, d);
       decals.mark(_p, this.hit.nx, this.hit.ny, this.hit.nz, surface);
       const [vol, pan] = enemies.spatial(_p);
-      if (vol > 0.55) { if (surface === 'glass') audio.impactGlass(vol * 0.6, pan); else audio.impact(vol * 0.6, pan); }
+      if (vol > 0.3) audio.impact(vol, pan, surface);       // 钢板、水泥、木头、玻璃各有各的弹着声
     }
     audio.shot();
     // 枪声会把 45 米内还没发现玩家的敌人引过来看看。连射时不用每一发都通报，0.3 秒一次就够
@@ -289,6 +289,7 @@ export class Weapon {
   /** 换弹往前走 dt 秒；时间表上的每个节点（卸匣、装匣、拍一下、放枪机）在越过它的那一帧触发一次。 */
   private advanceReload(dt: number, world: World) {
     const before = this.reloadT, now = this.reloadT += dt, crossed = (at: number) => before < at && now >= at;
+    if (before === 0) world.audio.reload('start');                        // 刚开始：抬手时衣服和枪带的一声窸窣
     if (crossed(RELOAD.magOut)) { this.bump.v -= 0.25; world.audio.reload('out'); }
     if (crossed(RELOAD.magIn)) {
       const n = Math.min(MAG - this.ammo, this.reserve); this.ammo += n; this.reserve -= n;

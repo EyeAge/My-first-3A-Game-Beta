@@ -13,7 +13,7 @@ import { mulberry32, type Rng } from '../core/math';
 //   enemysfx.ts     敌人的开火、预警、警觉、死亡
 //   ambience.ts     雨、风、海浪、中继柜的嗡嗡声、远处零星的环境声
 //   music.ts        垫在底下的音乐和几段提示乐句
-// 配方里的数字（频率、时长、各成分的比例）照参考。
+// 配方里的数字（频率、时长、各成分的比例）照参考。配方只管"波形长什么样"，最后多响由 audio.ts 的声音表统一定。
 //
 // 约定：一段声音就是一个 Float32Array，每个数在 −1…1 之间；sr 是采样率（每秒多少个数）。
 
@@ -246,6 +246,10 @@ export const whole = (freq: number, seconds: number) => Math.round(freq * second
 
 // ---------------------------------------------------------------------------
 // 配方
+//
+// 每个配方的参数都是 (sr 采样率, seed 随机种子[, variant 第几个变体])，返回一段单声道的采样，或者 [左, 右] 两段。
+// 配方不用管最后多响、也不用在首尾做淡入淡出：audio.ts 的声音表会统一把峰值调到表里写的数，并给一次性的声音修边。
+// （两条混响的脉冲响应例外：它们不进声音表，自己把峰值调到 0.9。）
 
 type Stereo = [Float32Array, Float32Array];
 
@@ -315,7 +319,7 @@ export function rainInterior(sr: number, seed: number): Stereo {
   }
   const right = new Float32Array(n);
   for (let i = 0; i < n; i++) right[i] = out[(i + (n >> 1)) % n];
-  return normalize([out, right], 0.7) as Stereo;
+  return [out, right];
 }
 
 /**
@@ -335,9 +339,9 @@ export function rifleTailIn(sr: number, seed: number): Stereo {
     });
     for (let k = 0; k < 8; k++)
       mix(out, noiseBurst(sr, rng, 0.05, 0.009, { hp: 500, lp: 3800 / (1 + 0.35 * k) }), (k + 1) * (right ? 0.051 : 0.044) + (rng() - 0.5) * 0.006, 0.42 * Math.pow(0.74, k), sr);
-    return fadeEdges(out, sr);
+    return out;
   };
-  return normalize([channel(mulberry32(seed), false), channel(mulberry32(seed + 77), true)], 0.62) as Stereo;
+  return [channel(mulberry32(seed), false), channel(mulberry32(seed + 77), true)];
 }
 
 /**
@@ -352,9 +356,9 @@ export function rifleTailOut(sr: number, seed: number): Stereo {
     mix(out, envelope(tail, sr, 0.3, 0.05), 0.03, 0.55, sr);
     const low = filter(whiteNoise(sr, 1.2, rng), 'lp', 150, 0.7, sr);
     mix(out, envelope(low, sr, 0.26, 0.03), 0.02, 0.9, sr);
-    return fadeEdges(out, sr);
+    return out;
   };
-  return normalize([channel(mulberry32(seed)), channel(mulberry32(seed + 77))], 0.5) as Stereo;
+  return [channel(mulberry32(seed)), channel(mulberry32(seed + 77))];
 }
 
 /**
@@ -381,7 +385,7 @@ export function thunder(sr: number, seed: number, near: boolean) {
   const rumble = filter(whiteNoise(sr, 6, rng), 'bp', 48, 1.2, sr);
   mix(out, envelope(rumble, sr, 2, 0.2), 0.05, 3, sr);
   if (near) mix(out, noiseBurst(sr, rng, 0.3, 0.06, { hp: 300, lp: 2500 }), 0.02, 0.25, sr);
-  return normalize([fadeEdges(out, sr, 0.0003, 0.3)], 0.8)[0];
+  return fadeEdges(out, sr, 0, 0.3);
 }
 
 /**
@@ -397,7 +401,7 @@ export function stepConcrete(sr: number, seed: number, variant: number) {
   const grit = noiseBurst(sr, rng, 0.2, 0.05, { hp: 3800, attack: 0.01 });
   for (let i = 0, a = 1; i < grit.length; i++) { if (i % 70 === 0) a = 0.3 + rng() * 0.7; grit[i] *= a; }
   mix(out, grit, 0.02, 0.16, sr);
-  return normalize([fadeEdges(out, sr)], 0.45)[0];
+  return out;
 }
 
 /**
@@ -410,7 +414,7 @@ export function stepMetal(sr: number, seed: number, variant: number) {
   mix(out, noiseBurst(sr, rng, 0.04, 0.008, { lp: 2400 }), 0, 0.6, sr);
   mix(out, modes(sr, 0.36, [[178 * tune, 0.09, 1], [412 * tune, 0.075, 0.8], [733 * tune, 0.06, 0.55], [1214 * tune, 0.045, 0.4], [1958 * tune, 0.03, 0.3], [3130 * tune, 0.016, 0.18]], rng), 0.001, 0.3, sr);
   mix(out, noiseBurst(sr, rng, 0.08, 0.02, { bp: 3000, q: 0.8, attack: 0.003 }), 0.01, 0.1, sr);
-  return normalize([fadeEdges(out, sr)], 0.5)[0];
+  return out;
 }
 
 /**
@@ -423,7 +427,7 @@ export function stepWood(sr: number, seed: number, variant: number) {
   mix(out, noiseBurst(sr, rng, 0.05, 0.012, { lp: 1100 * tune }), 0, 0.7, sr);
   mix(out, modes(sr, 0.2, [[236 * tune, 0.05, 1], [548 * tune, 0.03, 0.5], [910 * tune, 0.018, 0.3]], rng), 0.001, 0.35, sr);
   mix(out, noiseBurst(sr, rng, 0.05, 0.012, { bp: 1900, q: 1.2, attack: 0.002 }), 0.008, 0.14, sr);
-  return normalize([fadeEdges(out, sr)], 0.48)[0];
+  return out;
 }
 
 /**
@@ -442,7 +446,7 @@ export function rotorLoop(sr: number, seed: number) {
   }
   const air = filter(filter(whiteNoise(sr, seconds, rng), 'hp', 1100, 0.7, sr, true), 'lp', 5200, 0.7, sr, true), chop = whole(46, seconds);
   for (let i = 0; i < n; i++) out[i] += air[i] * (0.55 + 0.45 * Math.sin((2 * Math.PI * chop * i) / sr)) * 0.5;
-  return normalize([out], 0.6)[0];
+  return out;
 }
 
 /**
@@ -460,5 +464,5 @@ export function servoLoop(sr: number, seed: number) {
   }
   const hiss = filter(filter(whiteNoise(sr, seconds, rng), 'hp', 2800, 0.7, sr, true), 'lp', 7000, 0.7, sr, true);
   for (let i = 0; i < n; i++) out[i] += hiss[i] * 0.12 * (0.6 + 0.4 * Math.sin((2 * Math.PI * 1.5 * i) / sr + 2));
-  return normalize([out], 0.42)[0];
+  return out;
 }

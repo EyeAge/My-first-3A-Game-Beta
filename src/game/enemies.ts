@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
-import type { GameAudio, LoopVoice } from '../audio/audio';
+import { audibility, type GameAudio, type LoopVoice } from '../audio/audio';
 import type { Effects } from '../render/effects';
 import type { Colliders, RayHit } from '../world/colliders';
 import type { NavGrid } from '../world/nav';
@@ -568,13 +568,16 @@ export class Enemies {
     return false;
   }
 
-  /** 按声源相对相机的距离和左右位置，算出音量和声像。 */
+  /**
+   * 按声源相对相机的距离和左右位置，算出音量和声像。
+   * 这里的"音量"只是"听得见的程度"（11 米处是 1，86 米外是 0），用来决定值不值得出声；每种声音实际随距离怎么变轻，由 audio.ts 再算。
+   */
   spatial(p: THREE.Vector3): [number, number] {
     const cam = this.world.camera;
     const dx = p.x - cam.position.x, dy = p.y - cam.position.y, dz = p.z - cam.position.z;
     const dist = Math.hypot(dx, dy, dz);
     _right.set(1, 0, 0).applyQuaternion(cam.quaternion);
-    return [clamp(1.15 - dist / 75, 0, 1), dist > 0.1 ? (dx * _right.x + dy * _right.y + dz * _right.z) / dist * 0.8 : 0];
+    return [audibility(dist), dist > 0.1 ? (dx * _right.x + dy * _right.y + dz * _right.z) / dist * 0.8 : 0];
   }
 
   // ------------------------------------------------------------------ 场景查询的小工具
@@ -657,7 +660,7 @@ export class Enemies {
 
   private announce(e: Enemy, noise: boolean) {
     const [vol, pan] = this.spatial(e.pos);
-    this.world.audio.alertChirp(e.kind === 'gull', vol * (noise ? 0.6 : 1), pan);
+    this.world.audio.alertChirp(e.kind === 'gull', vol, pan, noise);
     this.onAlert(e, noise);
   }
 
@@ -1249,8 +1252,7 @@ export class Enemies {
           if (dist < S.lungeHit && player.alive && level) {
             this.onPlayerHit(S.lungeDamage, pos);
             const [vol, pan] = this.spatial(pos);
-            audio.bark(vol, pan);
-            audio.crash(vol * 0.6, pan, 0.8);
+            audio.maul(vol, pan);
             if (e.kind === 'hound') e.sP.v -= 4;
             e.esT = 0;
           }
@@ -1382,11 +1384,11 @@ export class Enemies {
       const surface = _hit.surface ?? (ground ? 'concrete' : 'metal');
       const [v2, p2] = this.spatial(_b);
       if (ground && _b.x > QUAY_X + 0.8) effects.splash(_v.set(_b.x, -1.7, _b.z), 0.8);   // 码头外的"地面"其实是海面上空：落海
-      else if (this.inPuddle(_b, _hit.ny)) { effects.impact(_b, 0, 1, 0, 'water'); if (v2 > 0.3) audio.impactWater(v2 * 0.7, p2); }
+      else if (this.inPuddle(_b, _hit.ny)) { effects.impact(_b, 0, 1, 0, 'water'); if (v2 > 0.3) audio.impactWater(v2, p2); }
       else {
         effects.impact(_b, _hit.nx, _hit.ny, _hit.nz, surface, _v.set(dx, dy, dz));
         decals.mark(_b, _hit.nx, _hit.ny, _hit.nz, surface);
-        if (v2 > 0.55) { if (surface === 'glass') audio.impactGlass(v2 * 0.6, p2); else audio.impact(v2 * 0.6, p2); }
+        if (v2 > 0.3) audio.impact(v2, p2, surface);
       }
     }
     e.sP.v += 1.1; e.sY.v -= 0.25;                      // 后坐：身体点一下头、往下一坐
@@ -1815,7 +1817,7 @@ export class Enemies {
           effects.sparks(_a, _hit.nx, _hit.ny, _hit.nz, 5);
           decals.add(_a, _hit.nx, _hit.ny, _hit.nz, 'soot', 0.45);   // 能量弹不打洞，只烧出一块发黑的印子
           const [vol, pan] = this.spatial(_a);
-          if (vol > 0.5) audio.impact(vol, pan);
+          if (vol > 0.3) audio.impact(vol, pan, _hit.surface ?? (_hit.ny > 0.5 && ey < 0.05 ? 'concrete' : 'metal'));
         }
         b.live = false;
       } else if (b.life <= 0) b.live = false;
@@ -1845,7 +1847,7 @@ export class Enemies {
     const c = _boom.copy(at);                           // 复制一份：at 可能是马上要被回收的敌人的位置
     effects.explosion(c, size);
     const [vol, pan] = this.spatial(c);
-    audio.explode(vol, pan);
+    audio.explode(vol, pan, size);                    // 规模决定多响、多沉；离得近还会把耳朵震闷
     const ground = this.surfaceBelow(c.x, c.y + 0.3, c.z);
     if (c.y - ground < 1.4 * size && c.x < QUAY_X + 0.8) decals.add(_a.set(c.x, ground, c.z), 0, 1, 0, 'scorch', 2.3 * size, 0.92);   // 离地近：地上留一块焦痕，直径是爆炸规模的 2.3 倍
     for (const o of this.list) {

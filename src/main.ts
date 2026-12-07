@@ -68,7 +68,7 @@ async function boot() {
   scene.add(decals.mesh);
   const audio = new GameAudio();
   audio.setVolume(settings.volume);
-  audio.prepare(); // 混响尾音、脚步、雨打铁皮这些采样现在就算好（纯计算），免得第一次点击出声时卡一下
+  audio.prepare(); // 所有声音的采样现在就算好（纯计算，不需要音频设备）；真正出声要等玩家第一次点击（浏览器的规定）
 
   await step('正在检查激战制式步枪', 0.78);
   const input = new Input(canvas);
@@ -83,7 +83,7 @@ async function boot() {
   const ui = new UI(document.getElementById('ui')!, settings, input, auto);
   const mission = new Mission(port, enemies, ui, audio, weapon, player);
   // 只有"正在玩"的时候才会受伤：登船之后等结算的那几秒里世界还在动，但人已经安全了
-  enemies.onPlayerHit = (dmg, from) => { if (!player.alive || state !== 'playing') return; player.takeDamage(dmg, from, mission.time); audio.hurt(); input.rumble(0.8, 0.5, 160); };
+  enemies.onPlayerHit = (dmg, from) => { if (!player.alive || state !== 'playing') return; player.takeDamage(dmg, from, mission.time); audio.hurt(dmg); input.rumble(0.8, 0.5, 160); };
   player.onHit = (from) => ui.hitFrom(from.x, from.z);   // 每挨一下，HUD 上亮一道指向伤害来源的弧
 
   // 反射画面里不需要的东西：地面自己、雨（雨丝和地上的小水花都在 rain.group 里）、第一人称枪模、贴花，
@@ -138,7 +138,7 @@ async function boot() {
     state = s; stateT = 0;
     input.enabled = s === 'playing';
     weapon.view.visible = s === 'playing' || s === 'paused';
-    audio.setAmbience(s === 'playing');
+    audio.setState(s);                   // 环境声多响、暂停时关掉场景里的声音，都跟着游戏阶段走
     if (s !== 'playing') { input.fire = false; input.ads = false; }
   };
   const startMission = (isRetry: boolean) => {
@@ -228,9 +228,10 @@ async function boot() {
 
     if (state === 'playing') {
       if (input.pressed('Escape') || input.pressed('KeyP')) pause();
-      const hpBefore = player.hp;
+      const hpBefore = player.hp, grounded = player.onGround;
       player.update(dt, mission.time, input, settings, port.colliders, weapon.ads);
-      if (player.hp < hpBefore) { audio.hurt(); input.rumble(0.8, 0.5, 160); }   // 移动这一步里掉了血 = 摔伤了（从太高的地方跳下来，见 player.ts）
+      if (grounded && !player.onGround && player.vel.y > 1) audio.jump();       // 这一帧离了地而且在往上走 = 起跳（走下台阶不算）
+      if (player.hp < hpBefore) { audio.hurt(hpBefore - player.hp); input.rumble(0.8, 0.5, 160); }   // 移动这一步里掉了血 = 摔伤了（从太高的地方跳下来，见 player.ts）
       // 脚下是不是水洼。积水图只管平面位置，所以要先确认人真的踩在露天的路面上：
       // 站在箱顶、台阶上（脚底高于地面）不算；车间里的地坪和室外一样高，但屋里没有积水，也不算
       const inPuddle = player.onGround && player.pos.y < 0.05 && !indoors && isPuddleAt(player.pos.x, player.pos.z);
@@ -239,7 +240,7 @@ async function boot() {
         if (inPuddle) effects.splash(player.pos, player.sprinting ? 0.55 : 0.4); // 踩进水里才溅水花：跑比走溅得高
       }
       if (player.landed) {
-        audio.land(inPuddle, player.surface);
+        audio.land(inPuddle, player.surface, player.landSpeed);   // 摔得越重落地声越响
         // 跳进水洼是一大片水花；落在别处，摔得够重（落地速度超过每秒 5 米，差不多是从半米多高的地方跳下来）才扬起一圈尘
         if (inPuddle) effects.splash(player.pos, 0.9); else if (player.landSpeed > 5) effects.landDust(player.pos);
       }
@@ -248,7 +249,7 @@ async function boot() {
         effects.splash(tmp.set(player.pos.x, -1.7, player.pos.z), 2.2);
         player.pos.set(QUAY_X - 4, 0, clamp(player.pos.z, -94, 94)); player.vel.set(0, 0, 0);
         player.yaw += Math.PI; player.addShake(0.6);
-        player.takeDamage(12, null, mission.time); audio.hurt();
+        player.takeDamage(12, null, mission.time); audio.hurt(12);
         ui.hint('已从水中获救', 2.5);
       }
       player.applyCamera(camera, t);
