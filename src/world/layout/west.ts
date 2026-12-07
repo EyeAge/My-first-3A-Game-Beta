@@ -1,6 +1,7 @@
 import { cableReel, cardboardBoxes, crateStack, crateWood, ibcTote, jerryCan, pallet, palletStack, sandbags, tireStack } from '../props/cargo';
 import { dumpster, gasCylinders, pipeStack, rebarBundle, rebarCage, scrapBin } from '../props/equipment';
 import { gatePost, laneSign, slidingGate } from '../props/site';
+import { YARD, YARD_GATE } from './plan';
 import { barrels, barrierRow, bollards, cones, crates, fenceRun, mast, type Stage } from './stage';
 
 // 地图西侧：维修车间四周。
@@ -10,17 +11,7 @@ import { barrels, barrierRow, bollards, cones, crates, fenceRun, mast, type Stag
 // 车间北边隔一条夹道是进不去的三号库房，它朝东有三樘卷帘门。
 
 const H = Math.PI / 2;
-/**
- * 场院的围栏：西、南、东三面，北面就是车间的南墙。西边线和东边线各比车间的山墙往里收 20–60 厘米，围栏正好顶在墙上。
- * 这几个数是凑过的：西边、南边都是 3.4 米的整数倍，每一跨一样长。
- */
-const YARD = { x0: -103.8, x1: -76.6, z0: 8.65, z1: 35.85 };
-/**
- * 东边围栏上的车辆入口（6.8 米宽）。朝东开：从堆场、码头过来的车都走车间东边那条路。
- * 这两个数是照寻路网格凑的：网格 2 米一格，围栏的碰撞盒算进网格时还要往外垫半米多；
- * 门洞开在 14.65…21.45，垫完以后中间正好剩下 z 16…20 这两格能走，地面敌人才进得来。
- */
-const YARD_GATE = { z0: 14.65, z1: 21.45 };
+// 场院围栏（YARD）和围栏上的车辆入口（YARD_GATE）的位置定义在 plan.ts：烘积水图的也要知道围栏在哪
 
 /** 车间东南角外那根高杆灯的位置。屋外那根架空电缆的一头拴在它的杆顶（12.4 米高处）。 */
 export const MAST = { x: -71.6, z: 10.6, cableY: 12.4 };

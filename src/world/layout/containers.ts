@@ -2,6 +2,7 @@ import { clamp } from '../../core/math';
 import { CONTAINER_COLORS, CONTAINER_SIZES, CONTAINER_WIDTH, type ContainerSize } from '../container';
 import type { ContainerField, StackItem } from '../containerfield';
 import { reeferUnit } from '../props/site';
+import { BLOCK_X, BLOCK_Z } from './plan';
 import type { Stage } from './stage';
 
 // 全场的集装箱放在哪：堆场里的四百多只、路上和码头上零散的二十来只、货轮甲板上的三百多只。
@@ -54,8 +55,7 @@ function paint(s: Stage, size: ContainerSize, color: ColorName, extra: Partial<S
 
 // ====================================================================== 堆场
 
-const BLOCK_X = [-58, -44, -30, -6, 8, 22];        // 六列堆位的中线
-const BLOCK_Z = [-63.4, -31.7, 0, 31.7, 63.4];     // 五排堆位的中线
+// 堆位的中线（BLOCK_X 六列、BLOCK_Z 五排）定义在 plan.ts：烘积水图的也要知道箱子堆在哪
 /** 堆位里相邻两行箱子的间距：箱宽加 20 厘米的缝。 */
 const ROW_PITCH = CONTAINER_WIDTH + 0.2;
 /** 南北两个箱位的中心各离堆位中心多远：两只 40 尺箱背靠背，中间留 30 厘米。 */

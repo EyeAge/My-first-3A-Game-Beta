@@ -1,6 +1,7 @@
 import { barrel, tireStack, trafficCone } from '../props/cargo';
 import { distributionBox, dumpster, pipeStack, rebarBundle, rebarCage, scrapBin } from '../props/equipment';
 import { gateArm, gatePost, guardBooth, jerseyBarrier, laneSign, signPost, slidingGate } from '../props/site';
+import { CHECKPOINT_Z, GATE, GATE_HALL } from './plan';
 import { bollards, cable, cones, fenceRun, generatorSet, mast, type Stage } from './stage';
 
 // 大门区：玩家出生的地方。
@@ -17,12 +18,13 @@ import { bollards, cable, cones, fenceRun, generatorSet, mast, type Stage } from
 // 所以开局第一眼：正前方十几米是亮着灯的岗亭和一起一落两根红白栏杆，脚边是把车道挤成 S 弯的隔离墩，
 // 左右是高杆灯和标志牌，再往后才是箱子和岸桥。
 
-/** 门洞在南围墙上的范围（两个门垛朝里的那一面）。port.ts 砌围墙时要在这里留出口子。 */
-export const GATE = { x0: -24.6, x1: -11.4 };
+// 门洞、门厅围栏、卡口这几个位置不止这里要用（砌围墙的、烘积水图的也要知道），所以定义在 plan.ts；
+// 门洞再从这里转一道手导出去，port.ts 砌围墙时照旧从本文件拿
+export { GATE };
 const WALL_Z = 100;                 // 南围墙朝里的那一面
 const ROAD_X = -18;                 // 主干道中线
 const KERB_W = -25.7, KERB_E = -10.3; // 两条黄色边线
-const POST_Z = 80.2;                // 卡口（岗亭、道闸）所在的那条线
+const POST_Z = CHECKPOINT_Z;        // 卡口（岗亭、道闸）所在的那条线
 const H = Math.PI / 2;
 
 export function layGate(s: Stage) {
@@ -45,9 +47,8 @@ export function layGate(s: Stage) {
   // ---------------------------------------------------------------- 门厅两侧的围栏
   // 17 米正好 5 跨。围栏要让开东扇门停靠的位置（它一直伸到 x = −5.2），所以两道围栏离路边各有 5 米多。
   // 刺丝支臂朝门厅里面斜：外人是从大门进来的，要防的是有人从门厅翻进两边的场地
-  const FENCE_W = -31.4, FENCE_E = -4.6, FENCE_END = WALL_Z - 0.1 - 17;
-  fenceRun(s, FENCE_W, FENCE_END, FENCE_W, WALL_Z - 0.1);
-  fenceRun(s, FENCE_E, WALL_Z - 0.1, FENCE_E, FENCE_END);
+  fenceRun(s, GATE_HALL.fenceW, GATE_HALL.z0, GATE_HALL.fenceW, GATE_HALL.z1);
+  fenceRun(s, GATE_HALL.fenceE, GATE_HALL.z1, GATE_HALL.fenceE, GATE_HALL.z0);
 
   // ---------------------------------------------------------------- 卡口：岗亭和两道道闸
   // 车道有 7.7 米宽，道闸的栏杆只有 4.6 米。所以路中间用岗亭和两只竖放的隔离墩围出一个 6 米宽的"岛"，把两条车道各挤到 4.8 米。
