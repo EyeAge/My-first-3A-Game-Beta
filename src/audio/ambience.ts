@@ -94,15 +94,21 @@ const HORN = [0, 1, 0.435, 0.268, 0.19, 0.145, 0.116, 0.097];
 
 /**
  * 远处货轮的雾笛（5 秒）：92.5 赫兹的基音带七层泛音，再叠一个高五度（138.6 赫兹）的音 —— 两个音一起响是大船汽笛的特征。
- * 半秒涌上来，持续三秒，再慢慢收掉；带一点每秒 4.3 下的轻微颤动。最后只留 520 赫兹以下：隔着一大片水面和雨传过来，高频早就没了。
+ * 半秒涌上来，持续三秒，再慢慢收掉；基音带一点每秒 4.3 下的轻微颤动（±0.25%）。
+ * 最后只留 520 赫兹以下：隔着一大片水面和雨传过来，高频早就没了。
+ *
+ * 颤动的写法和参考不一样。参考直接写 sin(2π × 92.5 × t × (1 + 颤动))：频率在变的时候不能这样把它乘在 t 上 ——
+ * 那样"偏了多少"会随 t 越滚越大，到第 3 秒音高已经在 ±20% 之间乱晃（实测频谱里 92.5 赫兹被打散成 84 和 101 两个峰）。
+ * 正确的做法是让相位一点点累加（每个采样加上"此刻的频率 ÷ 采样率"），synth.ts 的 thump 也是这么做的。
  */
 export function foghorn(sr: number) {
   const out = silence(sr, 5), turn = 2 * Math.PI;
-  for (let i = 0; i < out.length; i++) {
-    const t = i / sr, drift = 1 + 0.0025 * Math.sin(turn * 4.3 * t);
+  for (let i = 0, phase = 0; i < out.length; i++) {
+    const t = i / sr;
+    phase += (turn * 92.5 * (1 + 0.0025 * Math.sin(turn * 4.3 * t))) / sr;
     const amp = Math.min(1, t / 0.45) * Math.min(1, (5 - t) / 1.5) * (t < 3.2 ? 1 : Math.exp(-(t - 3.2) / 0.7));
     let v = 0;
-    for (let k = 1; k <= 7; k++) v += Math.sin(turn * 92.5 * k * t * drift + k) * HORN[k];
+    for (let k = 1; k <= 7; k++) v += Math.sin(k * phase + k) * HORN[k];
     for (let k = 1; k <= 4; k++) v += 0.45 * Math.sin(turn * 138.6 * k * t + k * 2) * HORN[k];
     out[i] = v * amp;
   }
