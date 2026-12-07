@@ -216,12 +216,16 @@ vec2 gPaintLines(vec2 p, vec2 px){
   yellow += gBand(p.x - 60.2, 0.15, px.x) + gBand(p.x - 27.4, 0.1, px.x);
   yellow += gBand(mod(p.y + 100.0, 20.0) - 10.0, 0.08, px.y) * step(35.3, p.x) * step(p.x, 56.7);
   yellow += (gBand(abs(p.x - 34.0) - 1.3, 0.05, px.x) + gBand(abs(p.x - 58.0) - 1.3, 0.05, px.x)) * gBand(mod(p.y, 2.0) - 1.0, 0.5, px.y);
-  // 禁停区：车间东门外（门在 x = −76、z ±2.5）、南卷帘门外（门在 z = 8.5、x −94…−89）、两个露天中继跟前、撤离艇的登船口
+  // 禁停区：车间东门外（门在 x = −76、z ±2.5）、南卷帘门外（门在 z = 8.5、x −94…−89）、两个露天中继跟前、撤离艇的登船口，
+  // 以及三号库房东墙的三樘卷帘门外（门在 x = −76，中线 z = −30.5、−23.5、−16.5，各宽 4.2 米）
   yellow = max(yellow, gHatchBox(p, vec2(-73.7, 0.0), vec2(2.1, 3.2), 1.0, 0.12, apx));
   yellow = max(yellow, gHatchBox(p, vec2(-91.5, 10.9), vec2(3.2, 2.2), 1.0, 0.12, apx));
   yellow = max(yellow, gHatchBox(p, vec2(48.0, -8.0), vec2(3.2, 2.6), 1.1, 0.14, apx));
   yellow = max(yellow, gHatchBox(p, vec2(8.0, 0.0), vec2(2.6, 2.2), 1.0, 0.12, apx));
   yellow = max(yellow, gHatchBox(p, vec2(57.4, 90.0), vec2(2.2, 5.6), 1.2, 0.16, apx));
+  // 库房的三樘门一样大、隔 7 米一樘：把 z 折叠成“离最近那樘门的中线多远”，一个框的式子就画出三个
+  float door = clamp(floor((p.y + 23.5) / 7.0 + 0.5), -1.0, 1.0);
+  yellow = max(yellow, gHatchBox(vec2(p.x, p.y - door * 7.0), vec2(-74.0, -23.5), vec2(1.6, 2.4), 1.0, 0.12, apx));
   float inYard = step(az, 98.6);                            // 围墙以外不画
   return clamp(vec2(yellow, white), 0.0, 1.0) * inYard;
 }
@@ -643,7 +647,7 @@ export function buildGround(quayX: number, obstacles: Footprint[] = []) {
         // 加早了会被倒影整个盖掉，那样涟漪只有在灯的倒影里才看得出来，暗处的水塘就像没在下雨
         reflectedLight.indirectSpecular += gCrest * (irradiance + iblIrradiance) * ${float(LOOK.crestSkyGain)};`);
   };
-  groundMat.customProgramCacheKey = () => 'wet-ground-6';
+  groundMat.customProgramCacheKey = () => 'wet-ground-7';
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(462, 600), groundMat);
   ground.rotation.x = -Math.PI / 2;
