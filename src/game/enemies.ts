@@ -1100,9 +1100,12 @@ export class Enemies {
     }
     const p = e.path;
     if (!p) { e.hasGoal = false; e.maxSpeed = 0; return true; }
-    // 已经走到的拐点跳过（半米一格，离拐点 0.55 米以内就算到了）；已经能直着走到下一个拐点的，也不必先去踩当前这个
+    // 什么时候改奔下一个拐点：从现在站的地方已经能直着走过去的时候。
+    // 以前还有一条"离当前拐点不到 0.55 米也算走到了"。可 0.55 米比一格还大：它可能站在拐点隔壁那一格里就被算作"到了"，
+    // 而从隔壁那一格直着去下一个拐点，中间正好隔着这个拐点要绕开的那根柱子 —— 于是顶在柱子上一动不动，重新找路也还是同一条。
+    // 只看"能不能直着走过去"就没有这个问题：真走到了拐点那一格的中心，这条直线一定是通的（拉直路线时验证过）
     const nav = this.world.nav;
-    while (e.pathI < p.length - 2 && (Math.hypot(p[e.pathI] - x, p[e.pathI + 1] - z) < 0.55 || nav.clearLine(x, z, p[e.pathI + 2], p[e.pathI + 3]))) e.pathI += 2;
+    while (e.pathI < p.length - 2 && nav.clearLine(x, z, p[e.pathI + 2], p[e.pathI + 3])) e.pathI += 2;
     const remain = Math.hypot(p[p.length - 2] - x, p[p.length - 1] - z);
     if (remain < 0.45) { e.hasGoal = false; e.maxSpeed = 0; return true; }
     e.wantYaw = Math.atan2(p[e.pathI] - x, p[e.pathI + 1] - z);
