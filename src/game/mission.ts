@@ -87,7 +87,7 @@ export class Mission {
   /** 切断的进度（按住的秒数）、它属于哪只柜子、现在是不是正按着。松手后进度是慢慢退的，所以"属于谁"和"正按着"要分开记。 */
   private hold = 0; private holdRelay: Relay | null = null; private cutting = false; private lastTick = 0;
   private events: { t: number; fn: () => void }[] = [];
-  private lowHpT = 0; private evacHintT = 0;
+  private lowHpSaid = false; private evacHintT = 0;   // "伤势严重"说过没有（一局只说一次）；下一次"还不能撤"的提示最早在什么时候
   /** 排队等着出场的增援：到了时间 t 就刷出来；刷不出来（场上满了、没找到位置）就往后推。 */
   private queue: { kind: Kind; t: number; tries: number }[] = [];
   private announce = false;                      // 这一波的"发现敌情"提示还没播
@@ -130,7 +130,7 @@ export class Mission {
     if (isRetry) this.retries++; else this.retries = 0;
     this.time = 0; this.cut = 0; this.won = false; this.hold = 0; this.holdRelay = null; this.cutting = false; this.prompt = null;
     this.stats = { shots: 0, hits: 0, kills: 0 };
-    this.events = []; this.lowHpT = 0; this.evacHintT = 0;
+    this.events = []; this.lowHpSaid = false; this.evacHintT = 0;
     this.queue = []; this.announce = false; this.pursuitT = 0; this.pursuitLeft = 0; this.spotted = false; this.regroupT = 0;
     this.port.relays.forEach((r) => r.reset());
     this.at(1.6, () => this.radio('激战队员，这里是指挥中心。港区主控已封锁泊位。切断堆场、仓库、码头的三处中继。'));
@@ -231,11 +231,13 @@ export class Mission {
     const de = Math.hypot(port.evacPos.x - player.pos.x, port.evacPos.z - player.pos.z);
     if (de < 4.2) {
       if (this.cut >= 3) this.won = true;
-      else if (this.time > this.evacHintT) { this.evacHintT = this.time + 6; this.ui.hint('中继尚未断开，撤离艇无法在火力下接应', 4); }
+      else if (this.time > this.evacHintT) { this.evacHintT = this.time + 8; this.ui.hint('中继尚未断开，撤离艇无法在火力下接应', 3.5); }   // 站在那儿不走的话，每 8 秒提醒一次
     }
 
     this.direct(dt);
-    if (player.hp < 30 && player.alive && this.time > this.lowHpT) { this.lowHpT = this.time + 25; this.radio('伤势严重！找掩体躲避，稍作恢复。'); }
+    // 血量第一次掉到 30 以下时，指挥中心提醒一句怎么回血。一局只说一次：这是教新手"躲一躲就能恢复"的，说过就够了，
+    // 之后每次残血都重复一遍反而吵（以前是每 25 秒可以再说一次）
+    if (player.hp < 30 && player.alive && !this.lowHpSaid) { this.lowHpSaid = true; this.radio('伤势严重！找掩体躲避，稍作恢复。'); }
   }
 
   /** 玩家现在够得着哪只还没切断的中继柜（够得着几只就取最近的），都够不着返回 null。 */
