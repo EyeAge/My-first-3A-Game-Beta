@@ -38,54 +38,6 @@ function grime(g: CanvasRenderingContext2D, w: number, h: number, seed: number, 
   g.putImageData(img, 0, 0);
 }
 
-/**
- * 沥青路面：颜色图 + 法线图。
- *
- * 沥青是"黑色的胶 + 一粒粒碎石子"压出来的，表面其实坑坑洼洼。下雨之后它并不会变成镜子：
- * 石子的尖还露在水膜外面，所以远看是一片细碎的闪光，只有真正积了水的坑才是平的镜面。
- * 这张法线图画的就是那些石子；积水在哪里、有多平，是着色器按世界坐标另算的。
- */
-export function asphaltTextures() {
-  const S = 512, rng = mulberry32(42);
-  // 高度：每颗石子是一个小鼓包，大小不一，密密地铺满
-  const h = new Float32Array(S * S);
-  for (let k = 0; k < 15000; k++) {
-    const cx = rng() * S, cy = rng() * S, rad = 1.2 + rng() * rng() * 4.2, top = 0.4 + rng() * 0.6, R = Math.ceil(rad);
-    for (let oy = -R; oy <= R; oy++) for (let ox = -R; ox <= R; ox++) {
-      const d = Math.hypot(ox, oy) / rad; if (d >= 1) continue;
-      const i = ((((cy + oy) | 0) + S) % S) * S + ((((cx + ox) | 0) + S) % S);
-      h[i] = Math.max(h[i], top * (1 - d * d));
-    }
-  }
-  const H = (x: number, y: number) => h[((y + S) % S) * S + ((x + S) % S)];
-  const col = canvas(S, S), nor = canvas(S, S);
-  const ci = col.g.createImageData(S, S), ni = nor.g.createImageData(S, S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const i = (y * S + x) * 4, hv = h[y * S + x];
-    // 颜色：胶是近黑的，石子磨出来的顶是灰的，偶尔有一颗偏浅或偏褐
-    const patch = fbm(x / 70, y / 70, 3), stone = hv * hv, tint = vnoise(x / 3.1 + 40, y / 3.1);
-    const v = 26 + patch * 8 + stone * (20 + tint * 26);
-    ci.data[i] = v * (1 + (tint - 0.5) * 0.14); ci.data[i + 1] = v; ci.data[i + 2] = v * (1.03 - (tint - 0.5) * 0.1); ci.data[i + 3] = 255;
-    const dx = (H(x - 1, y) - H(x + 1, y)) * 1.5, dy = (H(x, y - 1) - H(x, y + 1)) * 1.5, l = Math.hypot(dx, dy, 1);
-    ni.data[i] = (dx / l * 0.5 + 0.5) * 255; ni.data[i + 1] = (-dy / l * 0.5 + 0.5) * 255; ni.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; ni.data[i + 3] = 255;
-  }
-  col.g.putImageData(ci, 0, 0); nor.g.putImageData(ni, 0, 0);
-  return { map: finish(col.c, true, true), normalMap: finish(nor.c, false, true) };
-}
-
-/** 标线的磨损：一张灰度图当透明度用。车轮碾过的地方漆掉得多，露出下面的沥青。 */
-export function paintWearTexture() {
-  const S = 256, { c, g } = canvas(S, S), img = g.createImageData(S, S), rng = mulberry32(5);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const n = fbm(x / 26, y / 26, 4), fine = rng();
-    const v = Math.max(0.3, Math.min(1, (n - 0.33) * 4.2)) * (0.75 + fine * 0.25) * (fine < 0.06 ? 0.3 : 1); // 大片的剥落 + 石子尖上磨掉的小点
-    const i = (y * S + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v * 255; img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const t = finish(c, false, true); t.repeat.set(1, 1);
-  return t;
-}
-
 /** 通用标牌：港区里所有的告示、铭牌都用它生成。 */
 export function signTexture(lines: string[], opt: { w?: number; h?: number; bg?: string; fg?: string; stripe?: boolean; size?: number } = {}) {
   const W = opt.w ?? 512, H = opt.h ?? 256;
@@ -105,22 +57,6 @@ export function signTexture(lines: string[], opt: { w?: number; h?: number; bg?:
     g.fillText(ln, W / 2, H / 2 + (i - (lines.length - 1) / 2) * size * 0.95 - (opt.stripe ? 10 : 0));
   });
   grime(g, W, H, lines[0].length * 3.3, 0.3, 0.1);
-  return finish(c);
-}
-
-/** 地面喷字（如 B4），透明底。 */
-export function stencilTexture(text: string) {
-  const { c, g } = canvas(512, 256);
-  g.clearRect(0, 0, 512, 256);
-  g.fillStyle = 'rgba(232,210,120,.85)';
-  g.font = `900 210px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 256, 138);
-  const img = g.getImageData(0, 0, 512, 256);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const x = (i / 4) % 512, y = Math.floor(i / 4 / 512);
-    img.data[i + 3] *= 0.45 + 0.55 * fbm(x / 20, y / 20, 3);
-  }
-  g.putImageData(img, 0, 0);
   return finish(c);
 }
 
@@ -159,7 +95,7 @@ export function windowsTexture(cols: number, rows: number, seed: number, lit = 0
  *           （B 以前存裂缝的花样；裂缝现在由地面着色器按每块板用式子直接画，见 ground.ts 的 gSlabCrack）
  *   slope ：RG 石子的坡度（x、z 两个方向）   BA 大鼓包的坡度 —— 坡度就是“这里的表面朝哪边斜”，着色器直接拿它拼法线
  *
- * 为什么不沿用 asphaltTextures() 的颜色图 + 法线图：那一套是“画好的成品”，颜色、石子都定死了；
+ * 为什么不像最早那样直接画一张沥青的颜色图 + 法线图：那一套是“画好的成品”，颜色、石子都定死了；
  * 这里存的是几层互不相干的原料，着色器可以按“这里是沥青还是水泥、干的还是泡在水里”现场调配。
  */
 export function groundDetailTextures(res = 512) {
