@@ -99,14 +99,20 @@ interface WalkerSpec {
   smokeBelow: number;                             // 血量低于这个比例开始冒烟
 }
 /**
- * 机器狗：保持 8~18 米的距离开火的远程敌人，只有玩家贴到跟前才扑。
+ * 机器狗：保持 10~21 米的距离开火的远程敌人，只有玩家贴到跟前才扑。
  * 速度那几项是参考值乘了 SPEED_SCALE（参考：跑 4.5、潜行 2、巡逻 1.5、扑击 9.5，加速 7、减速 9.8）。
+ *
+ * 站位的距离（rangeMin / rangeMax）参考是 8~18 米。原样照搬的话狗会显得"贴得太近"：我们的人和狗都比参考快 1.37 倍，
+ * 同样的 8 米，人一秒半就跑到了（参考要两秒出头），绕着掩体走几步就撞进狗的扑击范围。实测"绕半径 5 米的圈、不还手"两分钟
+ * 要被扑咬 14 次；把游戏整个调回参考的速度做同样的事只有 3 次。距离全按 1.37 倍放大（11~25 米）又过了头 ——
+ * 散布是按角度算的，站得越远越打不中，狗就成了摆设（车间只有 28 米长，屋里更是找不到够远的位置）。
+ * 所以取中间：10~21 米。同一个测试降到 5 次上下，每秒掉血从 5.1 降到 3 左右；站着不动挨打的数字基本不变。
  */
 const HOUND: WalkerSpec = {
   hp: 140,
   shotDamage: 5, burst: 4, burstGap: 0.11, telegraph: 0.5, cooldown: [1.8, 3],
   runSpeed: 6.1, stalkSpeed: 2.7, patrolSpeed: 2.0, accel: 9.6, decel: 13.4, turnRate: 2.5,
-  rangeMin: 8, rangeMax: 18,
+  rangeMin: 10, rangeMax: 21,
   spreadFar: 0.12, spreadNear: 0.045,
   // 扑击：参考是 3 米内触发、1.35 米内算咬中。我们的狗身子长，头比身体中心靠前 1.2 米，所以两个距离都往外放了 0.6 米
   lungeRange: 3.6, lungeHit: 1.9, lungeDamage: 15, lungeCooldown: 3.5, lungeSpeed: 13,
