@@ -114,8 +114,11 @@ const HOUND: WalkerSpec = {
   runSpeed: 6.1, stalkSpeed: 2.7, patrolSpeed: 2.0, accel: 9.6, decel: 13.4, turnRate: 2.5,
   rangeMin: 10, rangeMax: 21,
   spreadFar: 0.12, spreadNear: 0.045,
-  // 扑击：参考是 3 米内触发、1.35 米内算咬中。我们的狗身子长，头比身体中心靠前 1.2 米，所以两个距离都往外放了 0.6 米
-  lungeRange: 3.6, lungeHit: 1.9, lungeDamage: 15, lungeCooldown: 3.5, lungeSpeed: 13,
+  // 扑击：参考是 3 米内触发、1.35 米内算咬中，量的都是"身体中心到玩家"的距离。我们的狗身子长（嘴尖比身体中心靠前 1.2 米），
+  // 所以触发距离往外放了 0.6 米。咬中的距离取 1.5 米：这时嘴尖离玩家的中心线 0.3 米，正好够到人身上（人的半径 0.36 米）。
+  // 以前是 1.9 米，嘴离人还有半步远就算咬中了，而且躲不开：扑击从触发到冲完一共 0.64 秒，玩家得以 4.7 米每秒以上的速度
+  // 直着退开才逃得掉，可后退的速度只有 4.3。改成 1.5 之后这条线降到 4.0 —— 看见它下蹲就往后退，来得及（参考是走路速度的 73%，现在 78%）
+  lungeRange: 3.6, lungeHit: 1.5, lungeDamage: 15, lungeCooldown: 3.5, lungeSpeed: 13,
   react: 0.55, body: 0.85, keepOff: 1.7, probe: 1.35, eyeY: 0.95, eyeZ: 0.5, smokeBelow: 0.4,
 };
 /**
