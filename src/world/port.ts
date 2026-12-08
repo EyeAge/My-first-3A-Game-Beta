@@ -365,6 +365,17 @@ export function buildPort(progress: (msg: string) => void): Port {
 
   group.add(buildDetails(colliders, BOUNDS));
 
+  // 铁丝网是半透明的，而且不写深度（surfaces.ts）。半透明的东西谁先画谁后画，three.js 是按"网格的原点离镜头多远"排的 ——
+  // 可场上的静态网格都是把一堆零件焊在一起的，原点全在世界原点，这个距离对谁都一样，于是实际上成了"谁先建谁先画"。
+  // 要是网先画、它后面的喷字或玻璃后画，后画的就盖在网丝上面，看着像是跑到了网的前面。
+  // 所以点名把网排在后面：贴着表面的那几样半透明东西（喷字和玻璃 0、围墙水渍 1、弹孔 2）画完了才轮到它。
+  // 光锥（4）、光晕（5）、雨（890 起）是"加亮"的，谁先谁后看不出来，不用管
+  group.traverse((o) => {
+    // 材质库给铁丝网的着色器打了 SURF_NET 这个记号（surfaces.ts），认它就行。（defines 这个字段 three.js 的类型声明里漏了）
+    const mat = (o as THREE.Mesh).material as (THREE.Material & { defines?: Record<string, unknown> }) | THREE.Material[] | undefined;
+    if (mat && !Array.isArray(mat) && mat.defines?.SURF_NET !== undefined) o.renderOrder = 3;
+  });
+
   // ---------------------------------------------------------------- 灯
   // 灯具有三样东西要画，都在这里汇总：
   //   glows   灯具上发光的小方块（岸桥的作业灯、障碍灯、亮着灯的窗）；高杆灯、投光灯的灯面是道具模型自带的
