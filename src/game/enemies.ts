@@ -250,6 +250,7 @@ export interface Hound extends Walker {
   headYaw: number; headPitch: number; jaw: number;
   turretYaw: number; turretPitch: number;          // 炮塔相对身体转了多少、炮管俯仰多少（负的是抬高）
   vy: number; dieRoll: number; diePitch: number;   // 瘫倒：下落速度、最终歪向哪边、最终的俯仰
+  backOff: number; slideRoom: number;              // 瘫倒时整个身子还要往后退多少米（头前面有墙的时候）/ 还能往前蹭多少米（见 kill）
 }
 
 export interface Guard extends Walker {
@@ -259,6 +260,7 @@ export interface Guard extends Walker {
   hitK: number; hitSide: number;
   anchor: number; anchorZ: number;                 // 倒地时"钉"在原地的是哪组关节（0 脚尖、1 膝盖），以及它的前后位置
   fallSide: number; knelt: boolean; fell: boolean;
+  fallYaw: number;                                 // 被击毁后朝哪个方向扑倒（身前有东西挡着就换个方向，见 kill）
 }
 
 export type Enemy = Gull | Hound | Guard;
@@ -432,10 +434,10 @@ export class Enemies {
           feet: legs.map((l) => { const fx = x + l.homeX * cos + l.homeZ * sin, fz = z - l.homeX * sin + l.homeZ * cos, g = this.groundAt(fx, y, fz); return { x: fx, y: g, z: fz, g, fromX: fx, fromZ: fz, fromG: g, toX: fx, toZ: fz, toG: g, slideX: 0, slideZ: 0 }; }),
           swing: -1, swingT: 0, swingDur: 0.2, lift: 0.07, lastPair: 1, idleT: 0,
           sY: { x: 0, v: 0 }, sP: { x: 0, v: 0 }, sR: { x: 0, v: 0 }, sL: { x: 0, v: 0 }, sA: { x: 0, v: 0 }, sA2: { x: 0, v: 0 },
-          headYaw: 0, headPitch: 0, jaw: 0.02, turretYaw: 0, turretPitch: 0, vy: 0, dieRoll: 0, diePitch: 0,
+          headYaw: 0, headPitch: 0, jaw: 0.02, turretYaw: 0, turretPitch: 0, vy: 0, dieRoll: 0, diePitch: 0, backOff: 0, slideRoom: 0,
         };
       } else {
-        e = { ...walker, kind, move: 0, anim: rnd() * 6, aimYaw: 0, aimPitch: -0.25, guardK: 0, recoil: 0, hitK: 0, hitSide: 1, anchor: 0, anchorZ: 0, fallSide: 1, knelt: false, fell: false };
+        e = { ...walker, kind, move: 0, anim: rnd() * 6, aimYaw: 0, aimPitch: -0.25, guardK: 0, recoil: 0, hitK: 0, hitSide: 1, anchor: 0, anchorZ: 0, fallSide: 1, knelt: false, fell: false, fallYaw: yaw };
       }
     }
     // 调查的时限：路上要花多久就多给多久（参考的地图小，固定给 8~10 秒就够走到；我们的地图大，得按距离算）
@@ -621,6 +623,18 @@ export class Enemies {
    */
   private inPuddle(p: THREE.Vector3, ny: number) {
     return ny > 0.7 && p.y < 0.08 && isPuddleAt(p.x, p.z);
+  }
+  /**
+   * 从 (x, y, z) 沿水平方向 (dx, dz) 看过去，多远会碰到东西（max 米内什么都没有就返回 max）。
+   * 和 ray() 的区别：连"只挡人、不挡子弹"的盒子（铁丝网、栏杆）也算。子弹能从网眼里穿过去，倒下的残骸可不能。
+   * 那些盒子不在射线用的那份名单里，所以先打一条普通的射线，再沿着这条线每 8 厘米取一个点，问一遍"这里有没有挡人的盒子"
+   * （围栏的盒子有 10 厘米厚，8 厘米一步不会漏）。比射线贵得多，只在敌人被击毁的那一刻用一两次。
+   */
+  private clearance(x: number, y: number, z: number, dx: number, dz: number, max: number) {
+    const { colliders } = this.world;
+    const d = this.ray(x, y, z, dx, 0, dz, max);
+    for (let s = 0.08; s < d; s += 0.08) if (colliders.pointInside(x + dx * s, y, z + dz * s)) return s;
+    return d;
   }
   /** 地面单位能不能站在这里：寻路网格上这一格是空的（港区最外面 1 米和码头沿在网格里本来就是封死的）。 */
   private walkable(x: number, z: number) { return this.world.nav.isFree(x, z); }
@@ -1597,11 +1611,24 @@ export class Enemies {
       e.dieRoll = (rnd() < 0.5 ? -1 : 1) * (0.25 + rnd() * 0.3);     // 最后歪向哪一侧、歪多少（14°~31°）
       e.diePitch = (rnd() - 0.5) * 0.25;
       e.sR.v += e.dieRoll * 3; e.sP.v += (rnd() - 0.5) * 2;          // 给弹簧一脚：倒下时会先晃过头再回来
-      // 四只脚各自往外滑开：左右 16~36 厘米、前后 5~27 厘米。身体落下去的同时腿被这样"劈"开
+      // 残骸会留在场上很久，所以倒下的地方不能穿帮。寻路只保证"身体中心"离墙半米，可它的嘴尖在中心前面 1.2 米：
+      // 正对着墙（或者木箱、货架）站着的时候被击毁，瘫下去的头会整个扎进墙里。所以先往正前方探一下（高度取瘫倒后头的高度），
+      // 头够得着的范围里有东西，就让它一边瘫倒一边往后退这么多 —— 看上去是中弹后往后一坐。身后也没地方退的话，能退多少退多少
+      // 反过来，前面要是空着，它会带着原来三成的速度往前蹭一小段（最多不到一米）：蹭多远也以"头不碰到东西"为限（slideRoom）
+      const reach = HOUND_POSE.headZ + 0.3;
+      const ahead = this.clearance(e.pos.x, e.pos.y + 0.45, e.pos.z, sin, cos, reach + 1);
+      e.backOff = ahead < reach ? reach - ahead : 0;
+      e.slideRoom = Math.max(0, ahead - reach);
+      while (e.backOff > 0.05 && !this.walkable(e.pos.x - sin * e.backOff, e.pos.z - cos * e.backOff)) e.backOff *= 0.5;
+      // 四只脚各自往外滑开：左右 16~36 厘米、前后 5~27 厘米。身体落下去的同时腿被这样"劈"开。
+      // 脚跟着身体一起往后退（所以滑动量里也减去 backOff）；滑开之后会踩进旁边的箱子里的那只脚，就不往外滑了
+      const { colliders } = this.world;
       e.feet.forEach((f, i) => {
         const l = e.legs[i], out = l.side * (0.16 + rnd() * 0.2), along = l.fore * (0.05 + rnd() * 0.22) + (rnd() - 0.5) * 0.1;
         f.y = f.g;                                                   // 正抬着的脚直接落地
-        f.slideX = out * cos + along * sin; f.slideZ = -out * sin + along * cos;
+        const backX = -sin * e.backOff, backZ = -cos * e.backOff;
+        f.slideX = out * cos + along * sin + backX; f.slideZ = -out * sin + along * cos + backZ;
+        if (colliders.pointInside(f.x + f.slideX, f.g + 0.08, f.z + f.slideZ)) { f.slideX = backX; f.slideZ = backZ; }
       });
       e.swing = -1; e.speed *= 0.3;
       _a.set(e.pos.x + sin * HOUND_POSE.headZ, e.pos.y + HOUND_POSE.headY + e.sY.x, e.pos.z + cos * HOUND_POSE.headZ);
@@ -1611,6 +1638,16 @@ export class Enemies {
     } else {
       e.es = 'move'; e.speed = 0; e.anchor = -1; e.knelt = e.fell = false;
       e.fallSide = e.hitSide || 1;
+      // 它有两米七高，往前扑倒要占身前两米多的地方。正前方有墙、有箱子的话，上半身会直接穿进去。
+      // 所以先看看正前方扑不扑得下去（在小腿和胸口两个高度各探 2.7 米；铁丝网这种"只挡人"的也算，见 clearance），不行就往左右各转一点再试，取转得最少的那个方向；
+      // 跪下去的那半秒里身子拧过去（见 dieGuard）。四面都被堵着就不管了，照原来的方向倒
+      e.fallYaw = e.yaw;
+      for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+        const fx = Math.sin(e.yaw + turn), fz = Math.cos(e.yaw + turn);
+        if (this.clearance(e.pos.x, e.pos.y + 0.5, e.pos.z, fx, fz, 2.7) < 2.7 || this.clearance(e.pos.x, e.pos.y + 1.3, e.pos.z, fx, fz, 2.7) < 2.7) continue;
+        e.fallYaw = e.yaw + turn;
+        break;
+      }
       _a.set(e.pos.x + sin * 0.4, e.pos.y + 1.96, e.pos.z + cos * 0.4);   // 胸口的核心炸出一把火星
       effects.sparks(_a, sin, 0.6, cos, 20); effects.debris(_a, 0.7, 6);
       e.glow!.color.setRGB(0.05, 0.01, 0);
@@ -1704,10 +1741,14 @@ export class Enemies {
       spring(e.sP, e.diePitch, 60, 9, dt); spring(e.sR, e.dieRoll, 60, 9, dt); spring(e.sL, 0, 40, 8, dt);
       spring(e.sA, 0, 60, 5, dt); spring(e.sA2, 0, 60, 5, dt);
       // ---- 脚往外滑开：每帧走掉剩余距离的一部分，先快后慢
-      const g = Math.exp(-3.2 * dt);
+      const g = Math.exp(-3.2 * dt), sin = Math.sin(e.yaw), cos = Math.cos(e.yaw);
       for (const f of e.feet) { f.x += f.slideX * (1 - g); f.z += f.slideZ * (1 - g); f.slideX *= g; f.slideZ *= g; }
-      // 带着原来三成的速度往前蹭一小段
-      pos.x += Math.sin(e.yaw) * e.speed * dt; pos.z += Math.cos(e.yaw) * e.speed * dt; e.speed *= Math.exp(-5 * dt);
+      // 头前面有墙的：身子往后退（和脚的滑动是同一个节奏，所以腿不会被扯长）
+      if (e.backOff > 1e-3) { const step = e.backOff * (1 - g); pos.x -= sin * step; pos.z -= cos * step; e.backOff -= step; }
+      // 带着原来三成的速度往前蹭一小段。蹭到头快碰上东西（slideRoom 用完）、或者前面走不通（墙根、箱子边上）就停，免得蹭进墙里
+      const step = Math.min(e.speed * dt, e.slideRoom), nx = pos.x + sin * step, nz = pos.z + cos * step;
+      if (step > 0 && this.walkable(nx, nz)) { pos.x = nx; pos.z = nz; e.slideRoom -= step; } else e.speed = 0;
+      e.speed *= Math.exp(-5 * dt);
       // 头垂下去、歪向倒下的那一侧，下巴松开
       e.headPitch += (HOUND_POSE.headDroop - e.headPitch) * (1 - Math.exp(-5 * dt));
       e.headYaw += (e.dieRoll - e.headYaw) * (1 - Math.exp(-3 * dt));
@@ -1749,6 +1790,7 @@ export class Enemies {
       const thigh = THIGH_REST + kneel * (-0.25 - THIGH_REST) + fall * 1.5;     // 大腿：站直 → 略微前伸（跪直，胯在膝盖正上方）→ 上身扑倒时被带到身后
       const shinTurn = kneel * 1.9;                                             // 小腿从竖直一路转到"膝盖着地、脚踝翘在后上方"
       const lean = 0.22 * kneel + fall * 1.2 - bounce;                          // 胯（根骨骼）往前倾多少：跪下时就有点前倾，重心在膝盖前面，所以接着会往前扑
+      if (D < 0.75) e.yaw += wrap(e.fallYaw - e.yaw) * (1 - Math.exp(-7 * dt));   // 还没开始扑：把身子拧向扑得下去的方向
       // 骨骼的转角是"相对父骨骼"的，所以每一级都要减去上一级已经转过的量
       for (const id of ['legL', 'legR']) {
         const skew = (id === 'legL' ? 0.09 : -0.09) * e.fallSide * kneel;       // 两条腿错开一点，别像阅兵一样整齐
