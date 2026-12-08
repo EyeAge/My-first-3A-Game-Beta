@@ -23,7 +23,7 @@ export function weathered<T extends THREE.MeshStandardMaterial>(mat: T) {
           return mix(mix(mix(wh(i), wh(i+vec3(1,0,0)), f.x), mix(wh(i+vec3(0,1,0)), wh(i+vec3(1,1,0)), f.x), f.y),
                      mix(mix(wh(i+vec3(0,0,1)), wh(i+vec3(1,0,1)), f.x), mix(wh(i+vec3(0,1,1)), wh(i+vec3(1,1,1)), f.x), f.y), f.z); }
         float wfbm(vec3 p){ float a = 0.5, s = 0.0; for(int i=0;i<4;i++){ s += a*wn(p); p = p*2.07 + 3.1; a *= 0.5; } return s; }
-        float gRust;`)
+        float gRust; float gSplash;`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float wPatch = wfbm(vWp * 0.55);                                           // 大片的新旧不匀
         float wRun = wn(vec3(vWp.x * 5.0, vWp.y * 0.22, vWp.z * 5.0));             // 竖向的雨痕：横向变化快，纵向变化慢
@@ -31,10 +31,15 @@ export function weathered<T extends THREE.MeshStandardMaterial>(mat: T) {
         gRust = smoothstep(0.56, 0.74, wfbm(vWp * 1.7 + 9.0)) * 0.75 + smoothstep(0.5, 0.0, vWp.y) * 0.35 * wn(vWp * 6.0); // 锈斑，贴近地面的地方更多
         diffuseColor.rgb *= 0.62 + 0.62 * wPatch;
         diffuseColor.rgb *= 1.0 - wSide * smoothstep(0.55, 0.9, wRun) * 0.4;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.045, 0.02) * (0.6 + wn(vWp * 14.0)), gRust);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.105, 0.045, 0.02) * (0.6 + wn(vWp * 14.0)), gRust);
+        // 溅湿带：雨点砸在地上，溅起来的水把立面最下面半米打湿 —— 湿了的东西颜色更深、也更亮。
+        // 越贴地越湿，上沿被一层噪声啃得高高低低（不然就是一条用尺子画的线）；朝上的面不算（那是被雨直接淋的，各处一样）。
+        // 没有它，围墙和门腿像是"摆"在地上的；有了这一圈深色，它们才像是从湿地面里长出来的
+        gSplash = (1.0 - smoothstep(0.0, 0.32 + 0.3 * wn(vec3(vWp.x * 1.3, 0.0, vWp.z * 1.3)), vWp.y)) * wSide;
+        diffuseColor.rgb *= 1.0 - 0.34 * gSplash;`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `float roughnessFactor = roughness;
-        roughnessFactor = clamp(mix(0.3, 0.7, wPatch) - wSide * smoothstep(0.55, 0.9, wRun) * 0.15 + gRust * 0.4, 0.05, 1.0);`);
+        roughnessFactor = clamp(mix(0.3, 0.7, wPatch) - wSide * smoothstep(0.55, 0.9, wRun) * 0.15 + gRust * 0.4 - gSplash * 0.18, 0.05, 1.0);`);
   };
-  mat.customProgramCacheKey = () => 'weathered';
+  mat.customProgramCacheKey = () => 'weathered-2';
   return mat;
 }
