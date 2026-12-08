@@ -131,8 +131,13 @@ const FLAT_COLOR: Partial<Record<SetName, number>> = {
 export interface SurfaceOpts {
   /** 开顶点色：零件箱搭出来的模型都要开，每个零件的深浅、脏污都写在顶点色里。 */
   vertexColors?: boolean;
-  /** 室内的东西：淋不到雨。 */
+  /** 室内的东西（维修车间里）：淋不到雨，也看不到天 —— main.ts 会把它的环境光从天空换成屋里拍的那张探针。 */
   interior?: boolean;
+  /**
+   * 有东西遮着、但不在屋里（开着门的集装箱里面）：和 interior 一样淋不到雨，可照亮它的仍然是天空，不换探针。
+   * 要分开的原因：车间的探针拍的是一间很暗的屋子，拿它去照集装箱的内壁，箱子里就成了一个什么都看不见的黑洞。
+   */
+  shelter?: boolean;
   doubleSide?: boolean;
   /** 覆盖材质表里的颜色。 */
   color?: number;
@@ -150,7 +155,7 @@ export const wetness = { value: 1 };
 
 /** 地址栏带 ?surfdebug=1 时，所有材质改成直接显示湿度（见 surfpatch.ts 末尾）。 */
 const DEBUG_VIEW = new URLSearchParams(location.search).has('surfdebug');
-/** 室内物体的淋雨系数：屋顶挡着，只有门口飘进来的一点潮气。 */
+/** 室内（和有遮挡的）物体的淋雨系数：屋顶挡着，只有门口飘进来的一点潮气。 */
 const INTERIOR_WET = 0.12;
 /** 表里没有的名字退回到它：一块中性的灰钢。 */
 const FALLBACK: SurfaceDef = def('metal', { tint: 1, color: 0x7a7d80, wet: W_METAL });
@@ -167,7 +172,7 @@ let ready = false;
 
 /** 取一个具名材质。同名同选项返回同一个实例。 */
 export function surface(name: SurfaceName, o: SurfaceOpts = {}): THREE.Material {
-  const key = `${name}|${o.vertexColors ? 'v' : ''}|${o.world ? 'w' + (o.scale ?? 1) : o.triplanar ? 't' + (o.scale ?? 1) : ''}|${o.doubleSide ? 'd' : ''}|${o.interior ? 'i' : ''}|${o.color !== undefined ? 'c' + o.color : ''}`;
+  const key = `${name}|${o.vertexColors ? 'v' : ''}|${o.world ? 'w' + (o.scale ?? 1) : o.triplanar ? 't' + (o.scale ?? 1) : ''}|${o.doubleSide ? 'd' : ''}|${o.interior ? 'i' : o.shelter ? 's' : ''}|${o.color !== undefined ? 'c' + o.color : ''}`;
   let m = cache.get(key);
   if (!m) cache.set(key, (m = make(name, o)));
   return m;
@@ -236,7 +241,7 @@ function dress(mat: THREE.MeshStandardMaterial) {
     uSurfWet: wetness,
     uSurfWetParams: { value: new THREE.Vector4(...d.wet) },
     uSurfMacro: { value: new THREE.Vector4(...d.macro) },
-    uSurfMisc: { value: new THREE.Vector3(o.interior ? INTERIOR_WET : 1, (o.scale ?? 1) / set.tile[0], set.size) },
+    uSurfMisc: { value: new THREE.Vector3(o.interior || o.shelter ? INTERIOR_WET : 1, (o.scale ?? 1) / set.tile[0], set.size) },
   };
   mat.onBeforeCompile = (shader) => patchSurfaceShader(shader, uniforms);
   // three.js 靠这个字符串判断"两个材质能不能共用一个程序"。颜色、湿度这些都是 uniform，不影响程序本身

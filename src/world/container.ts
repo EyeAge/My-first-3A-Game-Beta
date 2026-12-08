@@ -376,9 +376,10 @@ let marksMaterial: THREE.Material | null = null;
 /**
  * 箱子用到的几种材质。
  *   body   箱体漆：白色、开顶点色。箱子的颜色由实例颜色乘上去，所以几百只箱子、八种颜色只要这一个材质
- *   inside 开门箱的内壁：同一种漆，但标成"室内" —— 箱子里淋不到雨，不该有水珠和湿漉漉的反光
+ *   inside 开门箱的内壁：同一种漆，但标成"有遮挡"（shelter）—— 箱子里淋不到雨，不该有水珠和湿漉漉的反光。
+ *          不能标成"室内"（interior）：那是给维修车间用的，会被换上车间里拍的环境探针，箱子里就全黑了
  *   metal  镀锌件（锁杆、铰链销、把手），深色的孔也借用它 —— 它们都不跟着箱体颜色变
- *   wood   箱内的木地板（同样是室内）
+ *   wood   箱内的木地板（同样是"有遮挡"）
  *   marks  喷字、船公司标、合格牌、锈水条：全场共用的那张文字 / 贴纸图集
  */
 export function containerMaterials() {
@@ -393,9 +394,9 @@ export function containerMaterials() {
   }
   return {
     body: surface(BODY, { vertexColors: true, color: 0xffffff }),
-    inside: surface(BODY, { vertexColors: true, color: 0xffffff, interior: true }),
+    inside: surface(BODY, { vertexColors: true, color: 0xffffff, shelter: true }),
     metal: surface('steel_galv', { vertexColors: true }),
-    wood: surface('wood_pallet', { vertexColors: true, interior: true }),
+    wood: surface('wood_pallet', { vertexColors: true, shelter: true }),
     marks: marksMaterial,
   };
 }
@@ -583,7 +584,7 @@ function buildCore(plan: Plan): Core {
 
 /**
  * 开着门的箱子：补上从门口能看到的内部 —— 两面内壁、顶板、后壁、木地板。
- * 它们单独搭成一组，因为要用"室内"版的材质（淋不到雨）。
+ * 它们单独搭成一组，因为要用"有遮挡"版的材质（淋不到雨）。
  *
  * 内壁要投影，而且箱子里晒不晒得到太阳全靠它：外皮是一层没有厚度、只有朝外那一面的铁皮，而画阴影图时
  * 只画"背对太阳"的面（这是 three 的默认做法，可以避免物体自己给自己投出条纹）—— 迎着太阳的那块外皮正好不算数。
