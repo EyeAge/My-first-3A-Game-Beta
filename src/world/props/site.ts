@@ -765,7 +765,29 @@ export function guardBooth(o: GuardBoothOpts = {}): PropModel {
     sticker(k, 'grime_streak', 0.7, [-0.6, 0.55, hz - 0.003], undefined, 0.3);
     sticker(k, 'rust_run', 0.6, [-hx + 0.003, 0.6, 0.55], [0, -HALF_PI, 0], 0.25);
 
-    const model = k.finish({ size: [W, 2.7, D], grime: 0.6, boxes: [{ min: [-hx, 0, -hz], max: [hx, 2.54, hz], surface: 'metal' }] });
+    // ---- 碰撞。亭子进不去，以前就是一整个实心的铁盒子，子弹打在窗玻璃上和打在墙板上没有区别。
+    // 现在按高度切成三层：窗台以下的墙、中间的窗带、窗顶以上的墙和屋顶。只有窗带那一层标成玻璃 ——
+    // 打上去出的是碎玻璃和蛛网裂纹，声音也是玻璃的。上下两层的外轮廓和原来一样，所以人走路、敌人找路都不受影响。
+    const BAND0 = SILL + 0.035, BAND1 = HEAD - 0.005;      // 窗带的上下沿：窗台压条的顶面到上墙板的底面
+    const GLASS_OUT = 0.026;                               // 玻璃的外表面比墙角缩进去这么多。弹孔贴花贴在"射线打中的那个面"上，盒子不缩的话裂纹会悬在玻璃前面
+    const boxes: LocalBox[] = [
+      { min: [-hx, 0, -hz], max: [hx, BAND0, hz], surface: 'metal' },
+      { min: [-hx + GLASS_OUT, BAND0, -hz + GLASS_OUT], max: [hx - GLASS_OUT, BAND1, hz - GLASS_OUT], surface: 'glass' },
+      { min: [-hx, BAND1, -hz], max: [hx, 2.54, hz], surface: 'metal' },
+    ];
+    // 窗带上那些铁的零件（角柱、窗梃、门框和门扇的边梃）各补一个只挡子弹的小盒子，盖在玻璃前面：打在它们上面仍然是金属的火星。
+    // 人反正被上下两层墙挡着，走不到这里，所以这些小盒子不用挡人（也就不会被寻路当成一排细柱子）
+    // （两个角点随便给，这里自己分出哪个小哪个大：盒子的 min 必须比 max 小）
+    const steel = (xa: number, za: number, xb: number, zb: number) => boxes.push({ min: [Math.min(xa, xb), BAND0, Math.min(za, zb)], max: [Math.max(xa, xb), BAND1, Math.max(za, zb)], surface: 'metal', bulletOnly: true });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) steel(sx * hx, sz * hz, sx * (hx - 0.09), sz * (hz - 0.09));   // 四根角柱
+    const span = W - 0.18;                                                              // 两根角柱之间的净宽（和上面 longWall 里的算法一致）
+    for (const x of [-span / 6, span / 6]) steel(x - 0.02, -hz, x + 0.02, -hz + 0.055); // 背面（-z）的两根窗梃：把那面墙三等分
+    const frontMid = (-hx + 0.09 + DOOR_L - 0.04) / 2;                                  // 正面（+z）的窗只到门边为止，中间一根窗梃
+    steel(frontMid - 0.02, hz, frontMid + 0.02, hz - 0.055);
+    for (const s of [-1, 1]) steel(s * hx, -0.02, s * (hx - 0.055), 0.02);              // 两侧墙各一根
+    steel(DOOR_L - 0.04, hz, DOOR_L + 0.08, hz - 0.065);                                // 门左边：门框柱 + 门扇的边梃
+    steel(DOOR_R - 0.08, hz, hx - 0.09, hz - 0.065);                                    // 门右边：边梃 + 门框柱 + 门和墙角之间的一小条墙
+    const model = k.finish({ size: [W, 2.7, D], grime: 0.6, boxes });
     model.group.add(...inside.finish({ boxes: [], grime: 0.5 }).group.children);
     // 门头灯的位置和朝向：灯本身不照亮地面，想在门口补一盏真灯就按这个放
     model.group.userData.lamps = [{ pos: [doorX, HEAD + 0.14, hz + 0.04], dir: [0, -1, 0.2], color: GUARD_BOOTH_LAMP_COLOR }];
