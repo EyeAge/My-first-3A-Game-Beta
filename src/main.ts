@@ -34,7 +34,7 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.05, 1400);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
-  const renderer = new Renderer(canvas, scene, camera);
+  const renderer = new Renderer(canvas, scene, camera, profileOf(settings.quality).shadowTaps);
   initSurfaces(renderer.gl); // 材质库要用渲染器在显卡上生成贴图
 
   await step('正在生成涂装、锈迹与雨水', 0.2);

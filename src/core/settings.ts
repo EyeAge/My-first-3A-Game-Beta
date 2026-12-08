@@ -10,20 +10,25 @@ export const QUALITY_LABEL: Record<Quality, string> = { low: '低', medium: '中
 
 /**
  * 一档画质都开了什么：
- *   tier       0..3，对应低 / 中 / 高 / 极高（内部分辨率的像素预算按它取）
- *   shadow     阴影图边长；msaa 多重采样数
- *   ao         环境光遮蔽的采样数，0 关；volSteps 体积光每条视线走几步，0 关
- *   reflect    地面反射贴图相对屏幕的分辨率比例，0 关。中、高两档都是一半（面积四分之一），极高是原大；
- *              地面按粗糙度取这张图的模糊级别时已经折算过分辨率（reflection.ts 的 uReflLod），所以换档只影响水洼里倒影的清晰度
+ *   tier        0..3，对应低 / 中 / 高 / 极高（内部分辨率的像素预算按它取）
+ *   shadow      阴影图边长；shadowTaps 软阴影每个像素取样几次（多了影子边缘更干净，也更慢）；msaa 多重采样数
+ *   ao          环境光遮蔽的采样数，0 关；volSteps 体积光每条视线走几步，0 关
+ *   rain        雨丝的根数（地上的小水花是它的十分之一）
+ *   reflect     地面反射贴图相对屏幕的分辨率比例，0 关。中、高两档都是一半（面积四分之一），极高是原大；
+ *               地面按粗糙度取这张图的模糊级别时已经折算过分辨率（reflection.ts 的 uReflLod），所以换档只影响水洼里倒影的清晰度
+ *
+ * 阴影、遮蔽、体积光、雨这几列和参考的画质表一个数不差。它们以前各低一档（中画质用的是参考低画质的数），
+ * 是最早重写后处理时"先保守一点"留下的；后果是中画质的光柱比参考粗糙、低画质的阴影图一个像素有 11 厘米宽，薄墙根下会漏一条光。
+ * 分辨率那一列和参考不一样，是有意的：参考在高分屏上按 2 倍像素画再靠像素预算压回来，我们中画质以下直接不超过 1 倍。
  */
-export interface QualityProfile { tier: 0 | 1 | 2 | 3; pixelRatio: number; shadow: number; msaa: number; ao: number; volSteps: number; bloom: boolean; rain: number; reflect: number }
+export interface QualityProfile { tier: 0 | 1 | 2 | 3; pixelRatio: number; shadow: number; shadowTaps: number; msaa: number; ao: number; volSteps: number; bloom: boolean; rain: number; reflect: number }
 export function profileOf(q: Quality): QualityProfile {
   const dpr = window.devicePixelRatio || 1;
   switch (q) {
-    case 'low': return { tier: 0, pixelRatio: Math.min(dpr, 1) * 0.7, shadow: 1024, msaa: 0, ao: 0, volSteps: 8, bloom: true, rain: 3000, reflect: 0 };
-    case 'medium': return { tier: 1, pixelRatio: Math.min(dpr, 1), shadow: 2048, msaa: 2, ao: 8, volSteps: 12, bloom: true, rain: 5500, reflect: 0.5 };
-    case 'high': return { tier: 2, pixelRatio: Math.min(dpr, 1.5), shadow: 2048, msaa: 4, ao: 12, volSteps: 16, bloom: true, rain: 8000, reflect: 0.5 };
-    case 'ultra': return { tier: 3, pixelRatio: Math.min(dpr, 2), shadow: 4096, msaa: 4, ao: 16, volSteps: 24, bloom: true, rain: 9000, reflect: 1 };
+    case 'low': return { tier: 0, pixelRatio: Math.min(dpr, 1) * 0.7, shadow: 2048, shadowTaps: 10, msaa: 0, ao: 0, volSteps: 12, bloom: true, rain: 4500, reflect: 0 };
+    case 'medium': return { tier: 1, pixelRatio: Math.min(dpr, 1), shadow: 2048, shadowTaps: 16, msaa: 2, ao: 12, volSteps: 16, bloom: true, rain: 7200, reflect: 0.5 };
+    case 'high': return { tier: 2, pixelRatio: Math.min(dpr, 1.5), shadow: 4096, shadowTaps: 16, msaa: 4, ao: 12, volSteps: 24, bloom: true, rain: 9000, reflect: 0.5 };
+    case 'ultra': return { tier: 3, pixelRatio: Math.min(dpr, 2), shadow: 4096, shadowTaps: 16, msaa: 4, ao: 16, volSteps: 40, bloom: true, rain: 9000, reflect: 1 };
   }
 }
 

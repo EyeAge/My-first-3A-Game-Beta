@@ -38,11 +38,15 @@ export class Renderer {
   private shadowAt = new THREE.Vector3(1e9, 0, 0); private eye = new THREE.Vector3();
   private fx: PostFrame = { dt: 0.016, time: 0, damage: 0, lowHealth: 0, ads: 0, fade: 0, saturation: 1, flash: 0, interior: null };
 
-  constructor(private canvas: HTMLCanvasElement, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
+  /**
+   * shadowTaps 是软阴影每个像素的取样次数（画质档里的同名项）。它是编进所有材质的着色器里的常量，
+   * 所以只在启动时按当时的画质定一次；游戏中途换档不跟着变（要变就得把全场的着色器重新编译一遍）。
+   */
+  constructor(private canvas: HTMLCanvasElement, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, shadowTaps = 16) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false, stencil: false });
     this.gl.toneMapping = THREE.NoToneMapping;
     this.gl.setClearColor(0x000000, 1);
-    installSoftShadows(16);
+    installSoftShadows(shadowTaps);
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFShadowMap; // 查影子的函数已经换成自己的软阴影了，这里选哪种都只影响阴影图怎么生成
     this.gl.shadowMap.autoUpdate = false;        // 阴影图什么时候重画由我们决定（见 render）
@@ -99,8 +103,8 @@ export class Renderer {
     camera.updateMatrixWorld();
     this.eye.setFromMatrixPosition(camera.matrixWorld);
 
-    // 阴影图隔一帧画一次（影子晚一帧没人看得出来，省下一半的阴影开销）；镜头切换、或者走远了，就立刻重画
-    if (sun.castShadow && (cut || !sun.shadow.map || (this.frame & 1) === 0 || this.eye.distanceToSquared(this.shadowAt) > 36)) {
+    // 阴影图隔一帧画一次（影子晚一帧没人看得出来，省下一半的阴影开销）；镜头切换、或者走远了，就立刻重画。极高画质每帧都画
+    if (sun.castShadow && (cut || !sun.shadow.map || (this.frame & 1) === 0 || this.profile.tier === 3 || this.eye.distanceToSquared(this.shadowAt) > 36)) {
       followSunShadow(sun, SUN_DIR, this.eye);
       this.shadowAt.copy(this.eye);
       gl.shadowMap.needsUpdate = true;
