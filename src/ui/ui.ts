@@ -202,7 +202,10 @@ export class UI {
 
   radio(text: string, dur = 6.5) { this.el.radiotxt.textContent = text; this.el.radio.classList.add('on'); this.radioT = dur; }
   hint(text: string, dur = 3) { this.el.hint.textContent = text; this.el.hint.classList.add('on'); this.hintT = dur; }
-  locCard() { this.el.loc.classList.add('on'); this.locT = 5; }
+  /** 左下角的地点卡，亮 dur 秒。 */
+  locCard(dur = 5) { this.el.loc.classList.add('on'); this.locT = dur; }
+  /** 入场的头几秒 HUD 先收着：除了地点卡、无线电字幕和提示条，别的都不显示（样式见 style.css 的 .hud.intro）。 */
+  setIntro(on: boolean) { if (this.set('intro', on ? 1 : 0)) this.el.hud.classList.toggle('intro', on); }
   /**
    * 右上角加一条提示："<名字> 已摧毁"，后面可以再跟一个醒目的小标签（比如"弱点命中"）。最多同时 4 条，每条 4.2 秒。
    * 寿命在 update 里按游戏时间扣（不是用浏览器的定时器）：暂停时提示不会自己偷偷消失。

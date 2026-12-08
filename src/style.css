@@ -30,6 +30,9 @@ button, select, input { font: inherit; color: inherit; }
 /* ---- HUD ---- */
 .hud { position: absolute; inset: 0; opacity: 0; transition: opacity .35s ease; text-shadow: var(--shadow); }
 .hud.on { opacity: 1; }
+/* 入场的头几秒：任务目标、血条、弹药、罗盘、准星这些先收着，只留地点卡、无线电字幕和提示条；时间到了再淡出来 */
+.hud > .objective, .hud > .status, .hud > .ammo, .hud > .compass { transition: opacity .45s ease; }
+.hud.intro > :not(.loc):not(.radio):not(.hint) { opacity: 0 !important; }
 .hud .k { font-family: var(--f-mono); font-size: 11px; letter-spacing: .2em; color: var(--bone-dim); }
 .hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(190, 28, 12, .55) 100%); }
 

@@ -161,7 +161,10 @@ async function boot() {
     mission.reset(isRetry);
     ui.resetHud();
     ui.show(null);
-    ui.locCard();
+    // 入场：先别把操作交给玩家（见下面 update 里的说明）。重试时短得多，地点卡和简报当作"已经出过了"
+    introLen = introT = isRetry ? INTRO_RETRY : INTRO;
+    introCard = introRadio = isRetry;
+    ui.setIntro(true);
     setState('playing');
     input.requestLock();
     if (!input.touchMode && !input.padActive) setTimeout(() => { if (state === 'playing' && !input.locked) ui.hint(input.lockFailed ? '鼠标捕获不可用：按住鼠标拖动调整视角，方向键也可转向' : '点击游戏画面以捕获鼠标', 5); }, 900);
@@ -193,6 +196,13 @@ async function boot() {
   // endSat / endFade 是此刻画面的饱和度（1 = 正常）和压黑的程度（0 = 正常）；introFade 是开场从黑场淡入用的另一份压黑
   const DEATH_SCREEN_AFTER = 1.5, WIN_SCREEN_AFTER = 3.3;
   let deadT = 0, endSat = 1, endFade = 0, introFade = 0;
+  // 入场（节奏照参考）：点下"开始行动"之后的头 3.5 秒，人站在大门口还不能动 —— 画面从黑场亮起来（0.25 秒起，2.6 秒亮透），
+  // 0.5 秒出地点卡，1.3 秒指挥中心念任务简报，结束前 0.6 秒 HUD 才亮出来，时间到了才把操作交给玩家。
+  // 这几秒是留给玩家"看一眼自己在哪、听一句要干什么"的：一上来就能动的话，多数人会在简报念完之前就跑出去了。
+  // 阵亡后重试只等 1.3 秒，地点卡和简报不再重复。这几秒里世界照常运转（巡逻兵在巡逻），只是任务的钟不走 —— 入场不算进通关用时。
+  // introT 是入场还剩几秒（0 = 已经结束），introLen 是这一次入场一共多长；introCard / introRadio 记地点卡和简报出过没有
+  const INTRO = 3.5, INTRO_RETRY = 1.3, INTRO_CARD = 0.5, INTRO_RADIO = 1.3, INTRO_HUD = 0.6, INTRO_DARK = 0.25, INTRO_LIT = 2.6;
+  let introT = 0, introLen = INTRO, introCard = true, introRadio = true;
   // 闪电：隔半分钟到一分钟，云层里亮一下。它不是一盏灯——只是云自己发亮，再让空气整体亮一瞬
   const bolt = { wait: 22 + Math.random() * 25, t: 9, power: 0, value: 0 };
   const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), bufSize = new THREE.Vector2();
@@ -236,9 +246,20 @@ async function boot() {
     t += dt; stateT += dt;
     input.pollGamepad();
     const padA = input.pressed('PadA');
+    // 入场期间把输入"冻"住：移动、转视角、开火、交互都读成没按（暂停键除外）。下面照常更新玩家和武器，它们读不到输入，自然就站着不动
+    const intro = state === 'playing' && introT > 0;
+    input.frozen = intro;
 
     if (state === 'playing') {
       if (input.pressed('Escape') || input.pressed('KeyP')) pause();
+      if (intro) {
+        introT -= dt;
+        const since = introLen - introT;                       // 入场开始之后过了多久
+        input.fire = input.ads = false; input.lookDX = input.lookDY = 0;   // 这几秒里鼠标的动作也不作数
+        if (!introCard && since > INTRO_CARD) { introCard = true; ui.locCard(introLen - INTRO_CARD); }   // 地点卡亮到入场结束
+        if (!introRadio && since > INTRO_RADIO) { introRadio = true; mission.briefing(); }
+        if (introT <= INTRO_HUD) ui.setIntro(false);
+      }
       const hpBefore = player.hp, grounded = player.onGround;
       player.update(dt, mission.time, input, settings, port.colliders, weapon.ads);
       if (grounded && !player.onGround && player.vel.y > 1) audio.jump();       // 这一帧离了地而且在往上走 = 起跳（走下台阶不算）
@@ -267,13 +288,13 @@ async function boot() {
       camera.updateMatrixWorld();
       weapon.update(dt, t, input, player, port.colliders, enemies, { colliders: port.colliders, nav: port.nav, effects, decals, audio, camera }, mission.stats, input.ads);
       enemies.update(dt, t, player);
-      mission.update(dt, input);
+      if (!intro) mission.update(dt, input);                    // 入场期间任务的钟不走
       // 视野：冲刺时放宽 6°（有"冲出去"的感觉），开镜时收到七成。开镜的过程本身已经是一条平滑曲线，视野紧跟着它走（30）；别的变化慢一些（7）
       const fov = lerp(settings.fov + (player.sprinting ? 6 : 0), settings.fov * 0.7, weapon.ads);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = damp(camera.fov, fov, weapon.ads > 0.02 && weapon.ads < 0.98 ? 30 : 7, dt); camera.updateProjectionMatrix(); }
 
       // 阵亡：先不弹界面 —— 镜头倒地、画面褪色变暗（下面 dead 那一支），1.5 秒后才出"任务失败"
-      if (!player.alive) { setState('dead'); input.releaseLock(); audio.fail(); deadT = 0; }
+      if (!player.alive) { setState('dead'); input.releaseLock(); audio.fail(); deadT = 0; introT = 0; ui.setIntro(false); }
       else if (mission.won) {
         setState('won'); input.releaseLock(); audio.win();
         ui.radio('激战队员已登船，港区封锁解除。干得漂亮！', 8);   // 结算界面晚 3.3 秒才出（下面 won 那一支）
@@ -348,9 +369,10 @@ async function boot() {
     // 第三个参数是"多快"：每秒向目标靠近的比例（阵亡时颜色褪得快、画面暗得慢；登船时两样都更慢一些）
     endSat = damp(endSat, state === 'dead' ? 0.12 : state === 'won' ? 0.7 : 1, state === 'dead' ? 2.2 : state === 'won' ? 1 : 20, dt);
     endFade = damp(endFade, state === 'dead' ? 0.55 : state === 'won' ? 0.72 : 0, state === 'dead' ? 1.4 : state === 'won' ? 0.9 : 20, dt);
-    // 开场：头 0.15 秒全黑，之后 1.5 秒里平滑地亮起来（主菜单 → 游戏不再是"啪"地硬切）。按任务时间算，所以暂停时它也停着
-    const lit = clamp((mission.time - 0.15) / 1.45, 0, 1);
-    introFade = state === 'menu' ? 0 : 1 - lit * lit * (3 - 2 * lit);
+    // 入场的黑场：头 0.25 秒全黑，之后平滑地亮起来，到第 2.6 秒亮透（重试时入场只有 1.3 秒，就到 1.3 秒亮透）。
+    // 它跟着入场的钟走，暂停时入场的钟不走，它也停着
+    const lit = clamp((introLen - introT - INTRO_DARK) / (Math.min(introLen, INTRO_LIT) - INTRO_DARK), 0, 1);
+    introFade = introT > 0 && state !== 'menu' ? 1 - lit * lit * (3 - 2 * lit) : 0;
     input.endFrame();
   };
   const tick = () => {

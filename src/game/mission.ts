@@ -86,7 +86,6 @@ export class Mission {
   prompt: { text: string; progress: number } | null = null;
   /** 切断的进度（按住的秒数）、它属于哪只柜子、现在是不是正按着。松手后进度是慢慢退的，所以"属于谁"和"正按着"要分开记。 */
   private hold = 0; private holdRelay: Relay | null = null; private cutting = false; private lastTick = 0;
-  private events: { t: number; fn: () => void }[] = [];
   private lowHpSaid = false; private evacHintT = 0;   // "伤势严重"说过没有（一局只说一次）；下一次"还不能撤"的提示最早在什么时候
   /** 排队等着出场的增援：到了时间 t 就刷出来；刷不出来（场上满了、没找到位置）就往后推。 */
   private queue: { kind: Kind; t: number; tries: number }[] = [];
@@ -130,10 +129,9 @@ export class Mission {
     if (isRetry) this.retries++; else this.retries = 0;
     this.time = 0; this.cut = 0; this.won = false; this.hold = 0; this.holdRelay = null; this.cutting = false; this.prompt = null;
     this.stats = { shots: 0, hits: 0, kills: 0 };
-    this.events = []; this.lowHpSaid = false; this.evacHintT = 0;
+    this.lowHpSaid = false; this.evacHintT = 0;
     this.queue = []; this.announce = false; this.pursuitT = 0; this.pursuitLeft = 0; this.spotted = false; this.regroupT = 0;
     this.port.relays.forEach((r) => r.reset());
-    this.at(1.6, () => this.radio('激战队员，这里是指挥中心。港区主控已封锁泊位。切断堆场、仓库、码头的三处中继。'));
     // 开局的三只巡逻兵：三处中继附近各放一只（哪只守哪处是随机的）。它们不知道玩家在哪，可以摸过去打个措手不及
     const posts = [...this.port.relays].sort(() => Math.random() - 0.5);
     DIRECTOR.patrol.forEach((kind, i) => {
@@ -152,8 +150,9 @@ export class Mission {
     });
   }
 
-  private at(delay: number, fn: () => void) { this.events.push({ t: this.time + delay, fn }); }
   private radio(text: string) { this.ui.radio(text); this.audio.radio(); }
+  /** 开场的任务简报。什么时候念由主循环定（入场的第 1.3 秒，见 main.ts）；阵亡后重试不再念。 */
+  briefing() { this.radio('激战队员，这里是指挥中心。港区主控已封锁泊位。切断堆场、仓库、码头的三处中继。'); }
 
   /** 把第 i 波增援排进出场队列。飞鸥和地面单位交错着来：飞、狗、飞、狗、飞…… */
   private wave(i: number) {
@@ -210,7 +209,6 @@ export class Mission {
   update(dt: number, input: Input) {
     this.time += dt;
     const { player, port } = this;
-    for (let i = this.events.length - 1; i >= 0; i--) if (this.events[i].t <= this.time) { const ev = this.events[i]; this.events.splice(i, 1); ev.fn(); }
 
     // ---- 切断中继：走到柜子跟前、面朝它、按住 E。柜子自己会演给玩家看（relay.ts）：按着的时候灯急闪、天线乱转，松手立刻恢复
     const near = player.alive ? this.relayInReach() : null;
