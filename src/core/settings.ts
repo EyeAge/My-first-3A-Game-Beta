@@ -33,11 +33,35 @@ export function profileOf(q: Quality): QualityProfile {
 }
 
 const KEY = 'jizhan-settings-v1';
+/**
+ * 问浏览器"这台机器的显卡叫什么"。问不到（有的浏览器为了隐私不给）就返回空字符串。
+ * 做法是临时开一个看不见的画布，要到它的 WebGL 上下文，读完名字马上把上下文还回去。
+ */
+function gpuName(): string {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return '';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch { return ''; }
+}
+/**
+ * 第一次打开游戏时替玩家选一档画质（规则照参考）：
+ *   手机和平板（或者有触屏、短边不到 900 像素的设备）→ 低；
+ *   软件渲染、手机芯片的显卡、英特尔的集成显卡（Arc 独显除外）→ 中；
+ *   其余（独立显卡、苹果自研芯片）→ 高。
+ * 以前是按处理器的核数选的：八核就给"高"。可是这个游戏吃的是显卡——八核处理器配集成显卡的轻薄本很常见，
+ * 给它开四倍抗锯齿和 4096 的阴影图只会卡成幻灯片。问不到显卡名字时才退回去看核数。
+ */
 export function autoQuality(): Quality {
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  const cores = navigator.hardwareConcurrency || 4;
-  if (mobile) return cores >= 8 ? 'medium' : 'low';
-  return cores >= 8 ? 'high' : 'medium';
+  const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 900);
+  if (mobile) return 'low';
+  const gpu = gpuName();
+  if (!gpu) return (navigator.hardwareConcurrency || 4) >= 8 ? 'high' : 'medium';
+  if (/SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(gpu) || (/Intel/i.test(gpu) && !/Arc/i.test(gpu))) return 'medium';
+  return 'high';
 }
 export function loadSettings(): { settings: Settings; auto: boolean } {
   const def: Settings = { quality: autoQuality(), sensitivity: 1, invertY: false, volume: 0.8, fov: 75 };
