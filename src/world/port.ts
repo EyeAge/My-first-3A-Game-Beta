@@ -186,8 +186,9 @@ export function buildPort(progress: (msg: string) => void): Port {
       box(X1, y + 3.5, SZ + 0.75, 4.4, 0.1, 0.1, CRANE); box(X1, y + 3.5, SZ - 0.75, 4.4, 0.1, 0.1, CRANE);
     }
     box(X1, TOP + 1.2, SZ + 2.4, 1.2, 0.08, 6.4, CRANE_D);                          // 通到大梁走道的栈桥
-    // 作业照明：挂在大梁下面的一排投光灯
-    for (const x of [28, 46, 70, 92]) for (const s of [-1, 1]) { box(x, GB - 0.5, cz + s * 3.9, 0.7, 0.3, 0.5, 0x1c1e20); glow(x, GB - 0.68, cz + s * 3.9, 0.56, 0.06, 0.36, 0.55, 0.5, 0.42); flareList.push({ x, y: GB - 0.75, z: cz + s * 3.9, r: 1.3, g: 1.1, b: 0.85, size: 1.5 }); }
+    // 作业照明：挂在大梁下面的一排投光灯。灯面的亮度 = 发光方块的公共底色 (8, 6.1, 4.1) × 这里的 (0.75, 0.75, 0.67) ≈ (6, 4.6, 2.7)，
+    // 也就是参考的"暖白 × 6"；原来只有它的七成，四十米高处的一排小灯在泛光里晕不开
+    for (const x of [28, 46, 70, 92]) for (const s of [-1, 1]) { box(x, GB - 0.5, cz + s * 3.9, 0.7, 0.3, 0.5, 0x1c1e20); glow(x, GB - 0.68, cz + s * 3.9, 0.56, 0.06, 0.36, 0.75, 0.75, 0.67); flareList.push({ x, y: GB - 0.75, z: cz + s * 3.9, r: 1.3, g: 1.1, b: 0.85, size: 1.5 }); }
     craneLights.push(new THREE.Vector3(54, 62.9, cz), new THREE.Vector3(104.5, GT + 0.8, cz), new THREE.Vector3(21.5, GT + 0.8, cz));
   };
   // 两台岸桥：[在码头上的位置 z, 小车停在大梁上的位置 x]。码头的摆放清单（layout/quay.ts）要知道门腿在哪，好在腿脚下立防撞柱。
