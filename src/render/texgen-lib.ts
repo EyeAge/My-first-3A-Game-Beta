@@ -115,13 +115,16 @@ void paintDamage(vec2 uv, float amount, out float chip, out float stain, out flo
   float zone = smoothstep(0.58, 0.82, fbm(uv, vec2(2.0), 3, 22.0));      // 损伤是成簇出现的：大部分面板干净，少数区域集中掉漆
   float dn = (0.012 + 0.085 * zone) * (0.5 + amount);                    // 这一带碎片出现的概率
   float c1 = chips(uv, vec2(20.0, 11.0), 23.0, dn, 0.24);                // 大碎片。格子高大于宽 → 竖向拉长的漆皮
-  float c2 = chips(uv, vec2(64.0, 40.0), 24.0, dn * 1.6, 0.34);          // 小碎片，更密
+  float c2 = chips(uv, vec2(64.0, 40.0), 24.0, dn, 0.34);                // 小碎片：一两厘米大，格子密所以数量多
   float th = 0.925 - 0.06 * amount;
   float c3 = smoothstep(th, th + 0.03, wearN + (fbm(uv, vec2(40.0), 3, 25.0) - 0.5) * 0.12);   // 大片磨穿
   float s1 = scratches(uv, 5.0, 26.0, 0.0035, 0.0, 0.4, 0.2 + 0.25 * amount);     // 长而细的横向刮痕
   float s2 = scratches(uv, 16.0, 27.0, 0.009, 1.57, 0.5, 0.12 + 0.2 * amount);    // 短的竖向刮痕
   float sbreak = smoothstep(0.4, 0.65, fbm(uv, vec2(50.0), 2, 28.0));             // 刮痕不是连续的，断断续续
-  chip = sat(max(max(c1, c2), max(c3, max(s1, s2) * sbreak)));
+  // 小碎片只算"磕掉一层面漆"（乘 0.5，到不了露钢板的 0.55）：露出来的是浅色的底漆，不是深色的锈。
+  // 原来它们和大碎片一样磕到钢板，而锈在背阴处几乎是黑的 —— 白箱子的背阴面上于是撒了一层"胡椒面"，五到十米外看就是一粒粒脏点。
+  // 真箱子也是这样：指甲盖大的磕碰多半只伤到面漆，锈穿的是那几处大的
+  chip = sat(max(max(c1, c2 * 0.5), max(c3, max(s1, s2) * sbreak)));
   vec4 v = voronoi(uv * vec2(20.0, 11.0), vec2(20.0, 11.0), 23.0);
   float b1 = step(v.z, dn) * smoothstep(0.42, 0.14, v.x) * (0.3 + 0.7 * v.w);     // 比碎片本身大一圈的范围
   float bn = fbm(uv, vec2(36.0), 4, 29.0);
