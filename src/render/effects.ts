@@ -367,8 +367,10 @@ export class Effects {
       P.mode[k] = MODE_STRETCH; P.frame[k] = ADD_FRAME.DOT; P.stretch[k] = 0.012; P.grav[k] = 9.81; P.drag[k] = 0.4;
       P.r[k] = 1.9 * sun + 0.35; P.g[k] = 1.5 * sun + 0.45; P.b[k] = 1.05 * sun + 0.55; P.fadeOut[k] = 0.7; P.flags[k] = DIE_ON_GROUND; P.groundY[k] = y;
     }
-    this.ring(x, y + 0.012, z, 0.9, 0.12 * scale, 1.5 * scale, 0.18 * sun + 0.05, 0.16 * sun + 0.055, 0.13 * sun + 0.06);
-    const late = this.ring(x, y + 0.012, z, 1.3, 0.05 * scale, scale, 0.12 * sun + 0.03, 0.11 * sun + 0.036, 0.09 * sun + 0.042);
+    // 两圈涟漪。它们是"加亮"的细环：亮了就像地上画了个靶心，所以只给很淡的一圈（参考的亮度是这里的三倍多，
+    // 上一版是两倍，踩进水里时脚边仍是两道白线）。水面上真正看得清的是溅起来的水，涟漪只是余光里的一点动静
+    this.ring(x, y + 0.012, z, 0.9, 0.12 * scale, 1.5 * scale, 0.09 * sun + 0.025, 0.08 * sun + 0.028, 0.065 * sun + 0.03);
+    const late = this.ring(x, y + 0.012, z, 1.3, 0.05 * scale, scale, 0.06 * sun + 0.015, 0.055 * sun + 0.018, 0.045 * sun + 0.021);
     if (late >= 0) this.glow.fadeIn[late] = 0.35;                       // 第二圈晚一拍才显出来
   }
 
