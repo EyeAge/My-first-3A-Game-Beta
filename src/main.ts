@@ -155,6 +155,7 @@ async function boot() {
     audio.resume();
     enemies.clear();
     decals.clear();
+    effects.clear();                     // 上一局还飘着的烟、火星、弹壳、曳光也清掉：阵亡后马上重试的话，残骸的黑烟还要冒好几秒
     player.reset(port.playerStart);
     weapon.reset();
     mission.reset(isRetry);
