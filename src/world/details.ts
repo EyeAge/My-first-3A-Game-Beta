@@ -3,6 +3,7 @@ import { mulberry32 } from '../core/math';
 import { decalMaterial } from '../render/decals';
 import type { Colliders } from './colliders';
 import { MANHOLES } from './groundmask';
+import { GATE } from './layout/plan';
 
 // 场景贴花：围墙上的水渍和地上的井盖。
 // 这些小东西单个都不起眼，但没有它们，场景就只是"一堆干净的方块"。
@@ -80,8 +81,11 @@ export function buildDetails(colliders: Colliders, bounds: { minX: number; maxX:
     const h = 1.6 + rng() * 2.2;
     wall('grime', x, 4.4 - h / 2, bounds.minZ, 0, 1, 1.2 + rng() * 1.6, h);
     const w = 1.2 + rng() * 1.6;
-    // 南围墙在大门那里断开了：先看看这个位置的墙后面是不是实心的，门洞里不贴（不然水渍会悬在半空）
-    if (colliders.pointInside(x + 2, 2, bounds.maxZ + 0.6)) wall('grime', x + 2, 4.4 - h / 2, bounds.maxZ, 0, -1, w, h);
+    // 南围墙在大门那里断开了：水渍哪怕只有一个边伸进门洞也不贴（不然它会悬在半空）。
+    // 门洞的位置直接用布局里那两个数。以前是去问碰撞盒"这里是不是实心的"，
+    // 后来门洞里补了一堵只挡人的隐形墙，碰撞盒说"是实心的"，水渍就飘在了大门上空
+    const cx = x + 2;
+    if (cx + w / 2 < GATE.x0 || cx - w / 2 > GATE.x1) wall('grime', cx, 4.4 - h / 2, bounds.maxZ, 0, -1, w, h);
   }
   for (let z = bounds.minZ + 3; z < bounds.maxZ - 3; z += 3 + rng() * 6) { const h = 1.6 + rng() * 2.2; wall('grime', bounds.minX, 4.4 - h / 2, z, 1, 0, 1.2 + rng() * 1.6, h); }
 
