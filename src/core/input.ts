@@ -22,6 +22,12 @@ export class Input {
   onLockChange: (locked: boolean) => void = () => {};
   /** 只有在"游戏进行中"才吃输入 */
   enabled = false;
+  /**
+   * 冻结：开场的头几秒人还不能动（见 main.ts 的"入场"）。冻结时所有"游戏里的操作"都读成没按 —— 移动、转视角、开火、换弹、交互；
+   * 只有暂停键和手柄的菜单键照常，玩家随时能停下来。
+   * 做在这里而不是让玩家、武器各自去判断：它们只管读输入，输入说"没按"，它们自然就站着不动，待机的动作（呼吸、枪的轻晃）照常。
+   */
+  frozen = false;
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -70,23 +76,25 @@ export class Input {
   }
   releaseLock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
-  down(code: string) { return this.keys.has(code); }
+  down(code: string) { return !this.frozen && this.keys.has(code); }
   /** 这一帧刚按下（只触发一次） */
-  pressed(code: string) { return this.pressedNow.has(code); }
+  pressed(code: string) { return this.pressedNow.has(code) && (!this.frozen || code === 'Escape' || code === 'KeyP' || code.startsWith('Pad')); }
   virtualPress(code: string) { this.pressedNow.add(code); }
   setKey(code: string, on: boolean) { if (on) this.keys.add(code); else this.keys.delete(code); }
 
   get moveX() {
+    if (this.frozen) return 0;
     const k = (this.down('KeyD') ? 1 : 0) - (this.down('KeyA') ? 1 : 0);
     return clamp(k + this.stickX + this.padX, -1, 1);
   }
   get moveY() {
+    if (this.frozen) return 0;
     const k = (this.down('KeyW') ? 1 : 0) - (this.down('KeyS') ? 1 : 0);
     return clamp(k + this.stickY + this.padY, -1, 1);
   }
   /** 方向键转视角（给捕获不了鼠标的环境用） */
-  get keyLookX() { return (this.down('ArrowRight') ? 1 : 0) - (this.down('ArrowLeft') ? 1 : 0) + this.padLookX; }
-  get keyLookY() { return (this.down('ArrowDown') ? 1 : 0) - (this.down('ArrowUp') ? 1 : 0) + this.padLookY; }
+  get keyLookX() { return this.frozen ? 0 : (this.down('ArrowRight') ? 1 : 0) - (this.down('ArrowLeft') ? 1 : 0) + this.padLookX; }
+  get keyLookY() { return this.frozen ? 0 : (this.down('ArrowDown') ? 1 : 0) - (this.down('ArrowUp') ? 1 : 0) + this.padLookY; }
 
   /**
    * 读取手柄。浏览器不会为手柄派发按键事件，只能每帧主动查询一次状态，
