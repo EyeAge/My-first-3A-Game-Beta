@@ -60,8 +60,7 @@ export function layGate(s: Stage) {
   s.place(gateArm({ open: 1 }), ROAD_X + 3.15 + 2.31, POST_Z);
   // 放下的那道栏杆前面再摆一排路锥：这条道今天不开
   cones(s, KERB_W + 0.9, POST_Z + 1.9, ROAD_X - 3.7, POST_Z + 1.7, 3);
-  // 岗亭的门头灯：给它一个光晕（site.ts 里登记的灯位是亭子自己的坐标，亭子没转，加上摆放位置就是世界坐标）。
-  // 它不进灯池：门头灯只照得亮门前一小块地，不值得占一盏真灯
+  // 岗亭的门头灯：给它一个光晕（site.ts 里登记的灯位是亭子自己的坐标，亭子没转，加上摆放位置就是世界坐标）
   const lamp = guardBooth().group.userData.lamps[0].pos as [number, number, number];
   s.flares.push({ x: ROAD_X + lamp[0], y: lamp[1], z: POST_Z + lamp[2], r: 1.3, g: 1.0, b: 0.62, size: 0.7 });
 

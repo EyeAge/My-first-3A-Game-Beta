@@ -19,17 +19,6 @@ import { bollardPost, fencePanel, jerseyBarrier, lightMast, LIGHT_MAST_LAMPS } f
 // 把挨在一起的东西按材质焊成一个网格。所以这里把场地切成方格，每一格焊一次 ——
 // 一格里不管摆了多少件，绘制调用数都只是"这一格用到了几种材质"；整格不在镜头里、或者离得太远时，一个三角形都不用画。
 
-/** 一盏"能借到真灯"的灯位。真正发光的聚光灯全场只有几盏（见 port.ts 的灯池），谁离玩家近就借给谁。 */
-export interface LampSpot {
-  /** 灯在哪。 */
-  pos: THREE.Vector3;
-  /** 朝哪照：聚光灯对准的那一点。 */
-  target: THREE.Vector3;
-  /** 发光强度（坎德拉）。地面上的亮度 ≈ 强度 ÷ 距离的 1.5 次方，所以挂得越高的灯要给得越大。 */
-  intensity: number;
-  /** 光锥的半张角（弧度）。 */
-  angle: number;
-}
 /** 一个光晕（props.ts 的 flares）：远处看灯具本身只有一两个像素，要靠它才是"一点灯光"。 */
 export interface FlareSpot { x: number; y: number; z: number; r: number; g: number; b: number; size: number; blink?: number }
 /** 灯下那个朦胧的光锥（props.ts 的 lightCones）：锥尖在灯上，沿 dir 张开 length 米，底面半径 radius。 */
@@ -50,8 +39,6 @@ const DRAW_RANGE = 100;
 interface Placement { model: PropModel; x: number; z: number; yaw: number; y: number; landmark: boolean }
 
 export class Stage {
-  /** 灯池的候选灯位。 */
-  readonly lamps: LampSpot[] = [];
   readonly flares: FlareSpot[] = [];
   readonly cones: ConeSpot[] = [];
   /** 不走 PropField 的东西（叉车这种自带十几种材质的大件）直接挂在这一组下面。 */
@@ -214,21 +201,13 @@ export function cable(s: Stage, points: CablePoint[], r = 0.025, seed = 0) {
 /** 灯头的颜色（线性空间，给光晕用）：高杆灯是偏暖的白，投光灯更白一点。 */
 const MAST_FLARE = { r: 1.5, g: 1.15, b: 0.75 }, FLOOD_FLARE = { r: 1.4, g: 1.3, b: 1.1 };
 /**
- * 灯池里那盏聚光灯挂在 9.86 米高时用 30 坎德拉，别的高度按"地面一样亮"折算。
- * 这个数原来是 150（夜景时定的）。现在是日出：地面受到的太阳直射大约是 2，而 150 的灯在正下方是 4.7，
- * 比太阳还亮两倍多，脚下一片橘黄。30 的话灯下约 0.9：看得出一圈淡淡的暖色，主导画面的仍是太阳和天空。
- */
-const spotIntensity = (height: number) => 30 * Math.pow(height / 9.86, 1.5);
-
-/**
  * 立一根 14 米高杆灯。横担默认沿 z，4 只灯头背靠背朝 ±x；yaw 转 90° 就朝 ±z。
- * 除了模型，还登记：一个灯池灯位（从杆顶垂直往下照，一盏就能罩住杆子两边）、两个光晕、两个光锥。
+ * 除了模型，还登记两个光晕、两个光锥。灯并不真的照亮地面（原因见 port.ts"灯"那一段）。
  * guards 是杆脚要不要防撞柱、立在哪（相对杆子的位置）：贴着车道的灯杆都该有。
  */
 export function mast(s: Stage, x: number, z: number, yaw = 0, guards: readonly (readonly [number, number])[] = []) {
   s.place(lightMast(), x, z, yaw, 0, true);   // 地标：离得再远也画
   const at = frame(x, z, yaw), y = LIGHT_MAST_LAMPS[0].pos[1];
-  s.lamps.push({ pos: new THREE.Vector3(x, y - 0.1, z), target: new THREE.Vector3(x, 0, z), intensity: spotIntensity(y), angle: 1.08 });
   for (const side of [-1, 1]) {
     const [hx, hz] = at(side * 0.42, 0);                 // 这一侧两只灯头的正中间
     const [ox, oz] = at(side, 0);                        // 这一侧朝外的方向（世界坐标里的单位向量 = 这一点减去杆子的位置）
@@ -257,8 +236,6 @@ export function generatorSet(s: Stage, x: number, z: number, turn: number, color
   const [px, pz] = lamp(FLOODLIGHT_LAMP.pos[0], FLOODLIGHT_LAMP.pos[2]), py = FLOODLIGHT_LAMP.pos[1];
   const [ax, az] = lamp(FLOODLIGHT_LAMP.pos[0] + FLOODLIGHT_LAMP.dir[0], FLOODLIGHT_LAMP.pos[2] + FLOODLIGHT_LAMP.dir[2]);
   const dir = new THREE.Vector3(ax - px, FLOODLIGHT_LAMP.dir[1], az - pz).normalize();
-  // 灯只有两米高、几乎平着照：强度给得小（不然灯架脚下那一小块地会亮得发白），照到 9 米外落地
-  s.lamps.push({ pos: new THREE.Vector3(px, py, pz), target: new THREE.Vector3(px, py, pz).addScaledVector(dir, 9), intensity: 14, angle: 0.8 });
   s.cones.push({ pos: new THREE.Vector3(px, py, pz), dir, length: 7, radius: 2.4 });
   for (const head of FLOODLIGHT_HEADS) { const [hx, hz] = lamp(head.pos[0], head.pos[2]); s.flares.push({ x: hx, y: head.pos[1], z: hz, ...FLOOD_FLARE, size: 1.1 }); }
 }

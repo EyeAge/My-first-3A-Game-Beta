@@ -59,7 +59,6 @@ export interface Port {
   shelter: RainShelter;
   /** 拍室内环境探针的位置（屋子正中、一人多高）。 */
   probePos: THREE.Vector3;
-  setLampCount(n: number): void;
   update(t: number, focus: THREE.Vector3): void;
 }
 
@@ -379,16 +378,11 @@ export function buildPort(progress: (msg: string) => void): Port {
   const flare = flares(flareList);
   group.add(flare.points);
   group.add(lightCones(stage.cones));
-  // 灯是往下照的：用聚光灯在地上打出一圈一圈的光斑，而不是朝四面八方发光的灯泡。
-  // 真正发光的灯只有几盏（多了每个像素都要多算几盏灯），哪几个灯位离玩家最近就"借"给谁。
-  // 候选灯位由摆放清单登记：每根高杆灯一个、每只投光灯架一个
-  const lampSpots = stage.lamps;
-  const lightPool: THREE.SpotLight[] = [];
-  for (let i = 0; i < 8; i++) {
-    const l = new THREE.SpotLight(0xffc48a, 0, 40, 1.08, 0.85, 1.5);
-    lightPool.push(l); group.add(l, l.target);
-  }
-  let lampCount = 6;
+  // 这些灯都不是"真灯"：没有一盏会照亮地面。灯"亮着"的感觉来自三处 —— 灯面自己的亮度是白纸的好几倍，
+  // 泛光把它晕开；湿地面的倒影里它再出现一次；灯下的光锥和远处的光晕补上空气里的那一团。参考也是这么做的。
+  // 以前这里还有一池聚光灯（最多 8 盏），谁离玩家近就借给谁、在地上打一圈暖色的光斑。
+  // 日出的太阳一出来它就看不见了：同机位开着、关着各拍一张（出生点、主干道的灯下、码头背阴处），两张图分不出来；
+  // 而场景里每多一盏灯，画面上每个像素都要多算一遍光照。所以整池拿掉了
 
   // ---------------------------------------------------------------- 把收集到的东西变成网格
   const beamMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), weathered(new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.25 })), beamList.length);
@@ -397,20 +391,17 @@ export function buildPort(progress: (msg: string) => void): Port {
   group.add(beamMesh);
 
   // ---------------------------------------------------------------- 光照
-  // 全场只有这一盏"真灯"：贴着海面照过来的太阳。没有环境光灯 —— 阴影里的亮度来自天空的环境贴图（main.ts）。
+  // 室外只有这一盏"真灯"：贴着海面照过来的太阳（车间里另有 4 盏很弱的点光，见上面）。没有环境光灯 —— 阴影里的亮度来自天空的环境贴图（main.ts）。
   // 阴影相机的范围和跟随玩家的逻辑在 render/shadows.ts
   const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
   group.add(sun, sun.target);
 
   const nav = new NavGrid(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX, BOUNDS.maxZ, colliders);
 
-  const order = lampSpots.map((_, i) => i);
-  let lastSort = -1;
   return {
     group, colliders, nav, containers, relays, evacPos, sun, ground, reflection, interior, indoor, shelter,
     probePos: new THREE.Vector3((interior.min.x + interior.max.x) / 2, 2.4, (interior.min.z + interior.max.z) / 2),
     playerStart: new THREE.Vector3(-18, 0, 93),
-    setLampCount(n) { lampCount = n; lastSort = -1; },
     update(t, focus) {
       flare.uniforms.uTime.value = t;
       shop.update?.(t); // 排风扇
@@ -420,18 +411,6 @@ export function buildPort(progress: (msg: string) => void): Port {
       indoor.visible = interior.distanceToPoint(focus) < INDOOR_DRAW_RANGE;
       stage.cull(focus); // 室外的道具也一样：离得远的整片不画（layout/stage.ts）。全场只有十来片，每帧算一遍不费事
       containers.update(focus); // 集装箱：按离玩家的远近重新分档（精模 / 中模 / 简模）。它自己会控制节奏，每帧调没关系
-      if (t - lastSort > 0.4) {
-        lastSort = t;
-        // 按水平距离排：高杆灯挂在 13 米高处，要是算直线距离，它永远排在两米高的投光灯后面
-        const flat = (i: number) => (lampSpots[i].pos.x - focus.x) ** 2 + (lampSpots[i].pos.z - focus.z) ** 2;
-        order.sort((a, b) => flat(a) - flat(b));
-        lightPool.forEach((l, i) => {
-          l.visible = i < lampCount && i < order.length;
-          if (!l.visible) return;
-          const spot = lampSpots[order[i]];
-          l.position.copy(spot.pos); l.target.position.copy(spot.target); l.intensity = spot.intensity; l.angle = spot.angle;
-        });
-      }
     },
   };
 }

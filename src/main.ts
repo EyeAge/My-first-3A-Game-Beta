@@ -94,7 +94,6 @@ async function boot() {
   const applyQuality = () => {
     const p = profileOf(settings.quality);
     renderer.setQuality(p, port.sun);
-    port.setLampCount(p.lamps);
     scene.remove(rain.group); rain.dispose();
     rain = createRain(p.rain, QUAY_X); rain.setShelter(port.shelter); givePuddles(rain); scene.add(rain.group);
   };
