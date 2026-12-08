@@ -110,15 +110,19 @@ export class PlanarReflection {
 
     const hide = this.hidden().filter((o) => o.visible);
     for (const o of hide) o.visible = false;
-    const prevTarget = gl.getRenderTarget(), prevShadow = gl.shadowMap.autoUpdate;
-    gl.shadowMap.autoUpdate = false; // 阴影沿用上一帧的，不为反射重算
+    // 阴影图沿用上一帧的，不在这一趟里重画。
+    // 注意要按住的是 needsUpdate（"下一次渲染时重画阴影图"的那面小旗）：渲染器每隔一帧会把它举起来，而倒影是一帧里最先画的，
+    // 不按住的话阴影图就正好在这一趟里重画 —— 这时上面那些东西还藏着，其中有整间车间的陈设：
+    // 结果是开着倒影的画质档里，货架、油桶、中继柜在阳光下统统没有影子。画完再把小旗还回去，让主画面那一趟去重画
+    const prevTarget = gl.getRenderTarget(), shadowPending = gl.shadowMap.needsUpdate;
+    gl.shadowMap.needsUpdate = false;
     gl.setRenderTarget(raw);
     gl.clear();
     gl.render(this.scene, cam);
     gl.setRenderTarget(rt);             // 过保险丝，抄进带缩小图的那一张（画完以后 three.js 会自动重做它的各级缩小图）
     gl.render(this.fuse, this.fuseCam);
     gl.setRenderTarget(prevTarget);
-    gl.shadowMap.autoUpdate = prevShadow;
+    gl.shadowMap.needsUpdate = shadowPending;
     for (const o of hide) o.visible = true;
     this.uniforms.uReflOn.value = 1;
   }

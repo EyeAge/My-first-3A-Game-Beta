@@ -34,6 +34,7 @@ import { signTexture, windowsTexture } from './textures';
 export const QUAY_X = 62;
 export const BOUNDS = { minX: -110, maxX: QUAY_X, minZ: -100, maxZ: 100 };
 const INDOOR_DRAW_RANGE = 100;          // 离车间多少米以内才画屋里的东西
+const INDOOR_SHADOW_RANGE = 50;         // 离车间多少米以内，屋里的东西才往阴影图里画（才有影子）
 
 export type { Relay }; // 中继柜的接口定义在 relay.ts；从这里再导出一次，用到它的地方（mission.ts）不用改
 export interface Port {
@@ -409,6 +410,11 @@ export function buildPort(progress: (msg: string) => void): Port {
 
   const nav = new NavGrid(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX, BOUNDS.maxZ, colliders);
 
+  // 屋里那些会投影子的网格（货架、油桶、中继柜……）。记下来是为了离远了以后让它们别再往阴影图里画（见 update）
+  const indoorCasters: THREE.Object3D[] = [];
+  indoor.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) indoorCasters.push(o); });
+  let indoorCasting = true;
+
   return {
     group, colliders, nav, containers, relays, evacPos, sun, ground, reflection, interior, indoor, shelter,
     probePos: new THREE.Vector3((interior.min.x + interior.max.x) / 2, 2.4, (interior.min.z + interior.max.z) / 2),
@@ -419,7 +425,12 @@ export function buildPort(progress: (msg: string) => void): Port {
       for (const r of relays) r.update(t); // 中继柜的灯、天线、柜门
       // 屋里的东西有十几万个三角形、七十来个网格。隔着 100 米，门洞在画面上只剩指甲盖大，里面又暗，画了也看不出来 —— 干脆不画。
       // （地图上能直着看进门洞的最远的地方是南围墙根，离车间 92 米，所以这个距离上不会看到东西突然冒出来）
-      indoor.visible = interior.distanceToPoint(focus) < INDOOR_DRAW_RANGE;
+      const away = interior.distanceToPoint(focus);
+      indoor.visible = away < INDOOR_DRAW_RANGE;
+      // 影子更早就可以省：屋里的东西有五十多个会投影的网格，阴影图每画一次它们都要再画一遍。
+      // 隔着 50 米，整个门洞在画面上只有一百来个像素宽，门里一只油桶拖在地上的影子画不画看不出来
+      const casting = away < INDOOR_SHADOW_RANGE;
+      if (casting !== indoorCasting) { indoorCasting = casting; for (const o of indoorCasters) o.castShadow = casting; }
       stage.cull(focus); // 室外的道具也一样：离得远的整片不画（layout/stage.ts）。全场只有十来片，每帧算一遍不费事
       containers.update(focus); // 集装箱：按离玩家的远近重新分档（精模 / 中模 / 简模）。它自己会控制节奏，每帧调没关系
     },
