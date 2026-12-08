@@ -79,9 +79,12 @@ void main(){
   vec3 dir = normalize(vel);
   vec3 toP = p - cameraPosition; float dist = length(toP);
   vec3 side = normalize(cross(dir, toP) + vec3(1e-6));
-  // 雨丝只有几毫米粗，稍远一点就不足一个像素，会一闪一闪。所以宽度至少保持 0.75 像素，同时按比例调淡
+  // 雨丝只有几毫米粗，稍远一点就不足一个像素，会一闪一闪。所以宽度至少保持两个像素，同时按比例调淡。
+  // 为什么是 2 而不是参考的 0.75：显卡只给"像素中心落在面片里"的像素上色，而雨丝的亮度是"中间亮、两边淡到 0"的（见片元着色器）。
+  // 面片比像素还窄时，一条斜线每隔几行就有一行的像素中心落在它外面或者贴着它的边 —— 那一行不亮，一根雨丝于是断成三四截的虚线，
+  // 动起来就是一片碎闪。底边正好两个像素宽的"中间亮两边淡"，不管像素中心落在哪，每一行加起来的亮度都一样：线是连着的，而且边缘是柔的
   float w0 = 0.005 + 0.004 * fract(aSeed.w * 3.7);
-  float w = max(w0, dist * uPix * 0.75);
+  float w = max(w0, dist * uPix * 2.0);
   vec3 wp = p + dir * (len * (position.y - 0.5)) + side * (w * position.x);
   float a = (w0 / w) * smoothstep(0.7, 2.6, dist) * (1.0 - smoothstep(0.38, 0.5, dist / uBox.x));
   float c = dot(toP / max(dist, 1e-3), uSunDir);
