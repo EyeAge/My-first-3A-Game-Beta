@@ -178,7 +178,7 @@ async function boot() {
   let t = 0, hurt = 0;
   // 两种结局的演出（数值照参考）：结局来了先不弹界面，让画面自己"说"一会儿。
   //   阵亡：镜头倒地，饱和度滑向 0.12、画面压暗到 45%，1.5 秒后出"任务失败"；
-  //   登船：画面压暗到 72%、颜色褪掉三成，3.3 秒后出结算 —— 正好够无线电把那句"干得漂亮"说完。
+  //   登船：画面压暗到 28%（比阵亡压得还深，结算的字要盖在上面）、颜色褪掉三成，3.3 秒后出结算 —— 正好够无线电把那句"干得漂亮"说完。
   // endSat / endFade 是此刻画面的饱和度（1 = 正常）和压黑的程度（0 = 正常）；introFade 是开场从黑场淡入用的另一份压黑
   const DEATH_SCREEN_AFTER = 1.5, WIN_SCREEN_AFTER = 3.3;
   let deadT = 0, endSat = 1, endFade = 0, introFade = 0;
@@ -334,8 +334,9 @@ async function boot() {
       ui.update(dt, frame);
     }
     hurt = damp(hurt, state === 'dead' ? 1 : clamp((40 - player.hp) / 40, 0, 1) * 0.7, 4, dt);
-    endSat = damp(endSat, state === 'dead' ? 0.12 : state === 'won' ? 0.7 : 1, state === 'dead' ? 2.2 : state === 'won' ? 1.4 : 20, dt);
-    endFade = damp(endFade, state === 'dead' ? 0.55 : state === 'won' ? 0.28 : 0, state === 'dead' || state === 'won' ? 1.4 : 20, dt);
+    // 第三个参数是"多快"：每秒向目标靠近的比例（阵亡时颜色褪得快、画面暗得慢；登船时两样都更慢一些）
+    endSat = damp(endSat, state === 'dead' ? 0.12 : state === 'won' ? 0.7 : 1, state === 'dead' ? 2.2 : state === 'won' ? 1 : 20, dt);
+    endFade = damp(endFade, state === 'dead' ? 0.55 : state === 'won' ? 0.72 : 0, state === 'dead' ? 1.4 : state === 'won' ? 0.9 : 20, dt);
     // 开场：头 0.15 秒全黑，之后 1.5 秒里平滑地亮起来（主菜单 → 游戏不再是"啪"地硬切）。按任务时间算，所以暂停时它也停着
     const lit = clamp((mission.time - 0.15) / 1.45, 0, 1);
     introFade = state === 'menu' ? 0 : 1 - lit * lit * (3 - 2 * lit);
