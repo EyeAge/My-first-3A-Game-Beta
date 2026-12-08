@@ -197,7 +197,7 @@ async function boot() {
   const bolt = { wait: 22 + Math.random() * 25, t: 9, power: 0, value: 0 };
   const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), bufSize = new THREE.Vector2();
   const markers: Marker[] = Array.from({ length: 4 }, () => ({ label: '', short: '', x: 0, y: 0, dist: 0, bearing: 0, on: false, edge: false, dim: false }));
-  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 120, reloadP: 0, spread: 0, ads: 0, hitSeq: 0, hitKind: 'hit', objective: '', cut: 0, prompt: null, damageFlash: 0, markers, sprinting: false, fov: settings.fov, viewH: 720, viewW: 1280, px: 0, pz: 0, yaw: 0 };
+  const frame: HudFrame = { heading: 0, hp: 100, ammo: 30, reserve: 150, reloadP: 0, spread: 0, ads: 0, hitSeq: 0, hitKind: 'hit', objective: '', cut: 0, prompt: null, damageFlash: 0, markers, sprinting: false, fov: settings.fov, viewH: 720, viewW: 1280, px: 0, pz: 0, yaw: 0 };
 
   // 弹壳落地的"叮"：按落点离镜头的远近定音量；落在箱顶、钢板上（比地面高）更亮，落进水洼是一声"咚"。
   // 连射时弹壳成串地落，两声之间至少隔 0.04 秒，免得叠成一片噪音

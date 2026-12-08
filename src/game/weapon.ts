@@ -65,7 +65,7 @@ const smoother = (x: number) => { x = clamp(x, 0, 1); return x * x * x * (x * (x
 /** 时间 t 从 a 走到 b 的过程中，从 0 平滑地升到 1。 */
 const ramp = (t: number, a: number, b: number) => smoother((t - a) / (b - a));
 
-/** M4A1 卡宾枪：第一人称枪模、开火、换弹、近战。 */
+/** 激战九式突击步枪：第一人称枪模、开火、换弹、近战。 */
 export class Weapon {
   readonly view = new THREE.Group();   // 挂在相机上
   ammo = MAG; reserve = RESERVE;

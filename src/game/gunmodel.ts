@@ -5,7 +5,7 @@ import { mulberry32 } from '../core/math';
 import { clayMesh, type Cone, type Groove } from './clay';
 import { buildLeftHand, buildRightHand } from './hands';
 
-// 第一人称枪模：M4A1 卡宾枪（平顶机匣 + 四面导轨护木 + 筒式红点），加上握枪的双手。
+// 第一人称枪模：激战九式突击步枪（一支卡宾枪：平顶机匣 + 四面导轨护木 + 筒式红点），加上握枪的双手。
 //
 // 建模时用的是"图纸坐标"，单位毫米：
 //   u = 沿枪身往前的距离，机匣尾端是 0；y = 高度，枪管轴线是 0；x = 左右，右手边为正。
@@ -460,7 +460,7 @@ export function buildGun() {
 
   // ---- 刻字：弹匣井左侧的型号，快慢机旁的三个挡位
   inner.add(engraving(label(320, 160, (g) => {
-    g.font = `700 44px ${FONT}`; g.fillText('M4A1 CARBINE', 8, 30);
+    g.font = `700 44px ${FONT}`; g.fillText('JZ-9 RIFLE', 8, 30);
     g.font = `600 26px ${FONT}`; g.fillText('CAL 5.56 MM', 8, 76); g.fillText('激战兵工厂', 8, 112);
     g.font = `600 22px ${FONT}`; g.fillText('JZ 042719', 8, 142);
   }), 46, 23, -13.9, -46, 164));
