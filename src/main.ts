@@ -75,7 +75,13 @@ async function boot() {
   const player = new Player();
   const weapon = new Weapon();
   camera.add(weapon.view);
-  weapon.view.visible = false;
+  // 枪模单独放在"第 1 层"，要不要画它由镜头看不看这一层来决定（showGun），而不是去改 weapon.view.visible。
+  // 为什么绕这一下：枪上挂着一盏灯（战术手电）。three.js 里一个东西设成不可见，它下面挂的灯也跟着从场景里"消失"，
+  // 而场景里灯的数量一变，全场几十种材质的着色器都要重新编译 —— 以前从主菜单进游戏的第一帧，就这样卡住一下。
+  // 现在灯一直留在第 0 层，数量永远不变；倒影那台镜像相机只看第 0 层，自然也就画不到枪
+  const GUN_LAYER = 1;
+  weapon.view.traverse((o) => { if (!(o as THREE.Light).isLight) o.layers.set(GUN_LAYER); });
+  const showGun = (on: boolean) => { if (on) camera.layers.enable(GUN_LAYER); else camera.layers.disable(GUN_LAYER); };
 
   await step('正在启动港区主控', 0.88);
   const enemies = new Enemies({ colliders: port.colliders, nav: port.nav, effects, decals, audio, camera });
@@ -87,10 +93,11 @@ async function boot() {
   enemies.onPlayerHit = (dmg, from) => { if (!player.alive || state !== 'playing') return; player.takeDamage(dmg, from, mission.time); audio.hurt(dmg); input.rumble(0.8, 0.5, 160); };
   player.onHit = (from) => ui.hitFrom(from.x, from.z);   // 每挨一下，HUD 上亮一道指向伤害来源的弧
 
-  // 反射画面里不需要的东西：地面自己、雨（雨丝和地上的小水花都在 rain.group 里）、第一人称枪模、贴花，
+  // 反射画面里不需要的东西：地面自己、雨（雨丝和地上的小水花都在 rain.group 里）、贴花，
   // 车间里面的东西（会反光的湿地面都在屋外，屋里的东西照不进去），
-  // 还有海面——它比地面低，本来就会被反射的裁剪面整个裁掉，藏起来只是省掉白画的那一次
-  renderer.reflection = new PlanarReflection(renderer.gl, scene, camera, port.reflection, () => [port.ground, sea.mesh, rain.group, weapon.view, decals.mesh, port.indoor]);
+  // 还有海面——它比地面低，本来就会被反射的裁剪面整个裁掉，藏起来只是省掉白画的那一次。
+  // （第一人称的枪不用列：它在第 1 层，镜像相机看不到，见上面的 GUN_LAYER）
+  renderer.reflection = new PlanarReflection(renderer.gl, scene, camera, port.reflection, () => [port.ground, sea.mesh, rain.group, decals.mesh, port.indoor]);
   const applyQuality = () => {
     const p = profileOf(settings.quality);
     renderer.setQuality(p, port.sun);
@@ -123,11 +130,14 @@ async function boot() {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     for (const mat of Array.isArray(m) ? m : m ? [m] : []) if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial && !gunMats.includes(mat as THREE.MeshStandardMaterial)) gunMats.push(mat as THREE.MeshStandardMaterial);
   });
+  // 枪不靠专门的灯来补光，而是把它的环境光调高到别的东西的 1.35 倍（参考的数）：屋外 2 × 1.35 = 2.7，屋里 1 × 1.35。
+  // 材质只有明确指定了 envMap，它自己的 envMapIntensity 才算数（否则用的是场景统一的那个 2），所以屋外也把天空那张贴图显式交给它
   let indoors = false;
   const setIndoors = (v: boolean) => {
     indoors = v;
-    for (const m of gunMats) { m.envMap = v ? interiorEnv : null; m.envMapIntensity = 1; } // 设回 null 就是重新用天空（强度由场景统一给）
+    for (const m of gunMats) { m.envMap = v ? interiorEnv : scene.environment; m.envMapIntensity = v ? 1.35 : 2.7; }
   };
+  setIndoors(false);
 
   window.addEventListener('resize', () => renderer.resize());
 
@@ -137,7 +147,7 @@ async function boot() {
   const setState = (s: State) => {
     state = s; stateT = 0;
     input.enabled = s === 'playing';
-    weapon.view.visible = s === 'playing' || s === 'paused';
+    showGun(s === 'playing' || s === 'paused');
     audio.setState(s);                   // 环境声多响、音乐放哪几层、暂停时关掉场景里的声音，都跟着游戏阶段走
     if (s !== 'playing') { input.fire = false; input.ads = false; }
   };

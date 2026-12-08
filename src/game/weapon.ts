@@ -107,8 +107,8 @@ export class Weapon {
     const torch = this.torch = new THREE.SpotLight(0xdfeaff, 0, 60, 0.34, 0.75, 1.5);
     torch.position.copy(built.lightPos); torch.target.position.copy(built.lightPos).add(new THREE.Vector3(0.004, 0.002, -1));
     g.add(torch, torch.target);
-    // 夜里枪身是黑的，只靠环境光看不出细节：在枪的左上方挂一盏只照得到一米多远的小灯，专门给枪打轮廓光
-    const fill = new THREE.PointLight(0xfff0dc, 2.2, 2, 2); fill.position.set(-0.25, 0.35, -0.15); this.view.add(fill);
+    // 枪身的"补光"不在这里：main.ts 把枪的环境光调高了三成半（照参考的做法）。
+    // 以前这里挂过一盏只照一米多远的小点光给枪打轮廓，可 three.js 的灯没法"只照枪"—— 人贴着墙站，墙上也被它照出一块亮斑
     // 枪口焰：挂在枪口上的一个专用小网格，形状由着色器现算，每一枪都不一样（见 render/muzzleflash.ts）
     this.flash.mesh.position.set(0, 0, built.muzzleZ); g.add(this.flash.mesh);
 
