@@ -55,7 +55,7 @@ function gpuName(): string {
  * 以前是按处理器的核数选的：八核就给"高"。可是这个游戏吃的是显卡——八核处理器配集成显卡的轻薄本很常见，
  * 给它开四倍抗锯齿和 4096 的阴影图只会卡成幻灯片。问不到显卡名字时才退回去看核数。
  */
-export function autoQuality(): Quality {
+function detectQuality(): Quality {
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 900);
   if (mobile) return 'low';
   const gpu = gpuName();
@@ -63,8 +63,11 @@ export function autoQuality(): Quality {
   if (/SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(gpu) || (/Intel/i.test(gpu) && !/Arc/i.test(gpu))) return 'medium';
   return 'high';
 }
+let detected: Quality | null = null;
+/** 自动选出来的那一档。问一次就记住：启动过程里不止一处要读设置（main.ts、材质库），不该每处都去开一次 WebGL 上下文。 */
+export function autoQuality(): Quality { return (detected ??= detectQuality()); }
 export function loadSettings(): { settings: Settings; auto: boolean } {
-  const def: Settings = { quality: autoQuality(), sensitivity: 1, invertY: false, volume: 0.8, fov: 75 };
+  const def: Settings = { quality: 'medium', sensitivity: 1, invertY: false, volume: 0.8, fov: 75 };
   const forced = new URLSearchParams(location.search).get('q') as Quality | null;
   let auto = true;
   try {
@@ -72,6 +75,8 @@ export function loadSettings(): { settings: Settings; auto: boolean } {
     if (raw) { Object.assign(def, JSON.parse(raw)); auto = false; }
   } catch { /* 隐私模式下 localStorage 可能不可用，用默认值即可 */ }
   if (forced && forced in QUALITY_LABEL) { def.quality = forced; auto = false; }
+  // 既没存过设置、地址栏也没指定，才去问显卡：问一次要临时开一个 WebGL 上下文，在软件渲染的机器上要一秒多，不该每次启动都白问
+  if (auto) def.quality = autoQuality();
   return { settings: def, auto };
 }
 export function saveSettings(s: Settings) {
